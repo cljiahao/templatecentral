@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Change-size guard: fails when the branch changes more lines or files than the budget, so reviews stay small.
-# Compares the working tree with the merge base of <base-ref> (argument, BASE_REF, else the git config key templatecentral.base, else origin/HEAD, origin/main or origin/master). Local git only, no network.
-# templatecentral.base (git config --local) must name a remote-tracking ref of origin that exists here; it is how a pre-push hook, which cannot take an argument, gets the base.
+# Compares the working tree with the merge base of <base-ref> (argument, BASE_REF, else the git config key protostar.base, else origin/HEAD, origin/main or origin/master). Local git only, no network.
+# protostar.base (git config --local; older projects: templatecentral.base) must name a remote-tracking ref of origin that exists here; it is how a pre-push hook, which cannot take an argument, gets the base.
 # No base resolves: lib.sh first_push passes a first push with a note; anything else exits 2 with the one shared fix line.
 # Counts committed and uncommitted changes to tracked files, plus untracked files that are not ignored. A rename counts as a delete plus an add.
 # Budgets (env overrides): CHANGE_SIZE_MAX_LINES lines added plus deleted, CHANGE_SIZE_MAX_FILES files changed.
@@ -53,8 +53,8 @@ done
 git rev-parse --git-dir > /dev/null 2>&1 || die "not a git repository"
 if [ -z "$base_given" ]; then
   # The git config key wins inside resolve_base; a key that names no usable ref prints its own message there.
-  if git config --local --get templatecentral.base > /dev/null 2>&1; then
-    base=$(resolve_base) || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
+  if base_key > /dev/null; then
+    base=$(resolve_base) || die "git config protostar.base names no usable base (see the message above): fix or unset it"
   else
     base=$(resolve_base 2> /dev/null) || base=
   fi
@@ -69,7 +69,7 @@ if [ -z "$base" ]; then
     printf 'check-change-size: first push: no base branch yet, so there is no change to measure against one\n'
     exit 0
   fi
-  die "base ref 'origin/main' not found (none of the templatecentral.base key, origin/HEAD, origin/main or origin/master resolves) and this is not a first push, so the change size cannot be measured. $(missing_base_fix) Or pass another base ref as the first argument. With no origin (a cloned project whose remote was removed), the base ref argument is the way: for example the commit before the adoption commit."
+  die "base ref 'origin/main' not found (none of the protostar.base key, origin/HEAD, origin/main or origin/master resolves) and this is not a first push, so the change size cannot be measured. $(missing_base_fix) Or pass another base ref as the first argument. With no origin (a cloned project whose remote was removed), the base ref argument is the way: for example the commit before the adoption commit."
 fi
 # A tag or a local branch named origin/<branch> must not stand in for the remote-tracking branch, so an origin/<branch> base is read as refs/remotes/origin/<branch>.
 bref=$base

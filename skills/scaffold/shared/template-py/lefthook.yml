@@ -63,7 +63,7 @@ pre-push:
       run: bash scripts/gate-ratchet.sh auto
     workarounds:
       priority: 7
-      # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains, judged against the git config key templatecentral.base when set, else origin/HEAD, origin/main or origin/master.
+      # Fails on a lint, type, coverage or test suppression this change adds, and on a deleted test whose source remains, judged against the git config key protostar.base when set, else origin/HEAD, origin/main or origin/master.
       run: bash scripts/check-workarounds.sh
     duplicate-tests:
       priority: 8

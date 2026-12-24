@@ -306,6 +306,7 @@ scripts/seeded-exec-bits.test.sh	bash scripts/seeded-exec-bits.test.sh
 scripts/seeded-change-size.test.sh	bash scripts/seeded-change-size.test.sh
 skills/scaffold/shared/template/scripts/check-change-size.sh	bash scripts/seeded-change-size.test.sh
 scripts/seeded-tmp-files.test.sh	bash scripts/seeded-tmp-files.test.sh
+scripts/rename-keys.test.sh	bash scripts/rename-keys.test.sh
 scripts/adoption-bootstrap.test.sh	bash scripts/adoption-bootstrap.test.sh
 skills/scaffold/shared/template/scripts/check-change-size.sh	bash scripts/adoption-bootstrap.test.sh
 scripts/verify-harness-base.test.sh	bash scripts/verify-harness-base.test.sh
@@ -489,3 +490,4 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/changelog-assemble.test.sh	README.md
 @noread	bash scripts/changelog-check.sh {BASE}	README.md scripts/check-golden.sh scripts/regen-golden.sh scripts/check-doc-sync.sh scripts/validate-manifest.sh scripts/check-versions.sh
 @noread	bash scripts/harness-merge.test.sh	CHANGELOG.md
+@noread	bash scripts/rename-keys.test.sh	README.md changelog.d/*

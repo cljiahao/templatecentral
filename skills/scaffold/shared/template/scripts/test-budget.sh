@@ -6,11 +6,11 @@
 # TEST_BUDGET_DAY_TWO_FLOOR) for that app (floor default 40; set but empty or not a whole number is an error). So +100 source allows
 # +100 tests and +101 is refused; +7 source allows +40 tests and +41 is refused; no source at all allows +40 tests. The floor is per app
 # per change, against the merge base. The change is the working tree against
-# the merge base of the base ref (--base REF, else BASE_REF, else the git config key templatecentral.base, resolved by resolve_base in lib.sh as check-change-size.sh does, else origin/main). Both ends are counted by this script's own rules, so the
+# the merge base of the base ref (--base REF, else BASE_REF, else the git config key protostar.base, resolved by resolve_base in lib.sh as check-change-size.sh does, else origin/main). Both ends are counted by this script's own rules, so the
 # base side is measured, not read from a file. Only allow-listed source earns allowance: code under the app's src folder (an app with no
 # src folder: code under app, lib, pages, components, server, services, utils, hooks or api), never a test file and never a path under
 # a fixtures, __fixtures__, mocks, __mocks__, generated, __generated__ or testdata folder. Both sides are NET growth per app,
-# so deleted source never raises the allowance and deleted tests never hide added ones. An unreadable base ref or merge base, or a templatecentral.base that is set but unusable, fails closed:
+# so deleted source never raises the allowance and deleted tests never hide added ones. An unreadable base ref or merge base, or a protostar.base that is set but unusable, fails closed:
 # the breach stands and the message says why.
 # An app already over the limit at the base keeps its old excess; only test growth past the allowance is refused. A base tree whose
 # own .claude/harness.json seeded-files.sh cannot read (an old pretty-printed manifest from before adoption) is measured without the
@@ -77,7 +77,7 @@ case "$FLOOR" in
   '' | *[!0-9]*) die "TEST_BUDGET_DAY_TWO_FLOOR must be a whole number (got '$FLOOR')" ;;
 esac
 
-# resolve_base (templatecentral.base) comes from the seeded lib.sh; a missing lib.sh fails closed, as in the other gates.
+# resolve_base (protostar.base) comes from the seeded lib.sh; a missing lib.sh fails closed, as in the other gates.
 case "$0" in */*) libdir=${0%/*} ;; *) libdir=. ;; esac
 . "$libdir/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
 declare -F resolve_base > /dev/null || die "scripts/lib.sh is empty or incomplete"
@@ -491,12 +491,12 @@ if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
   mb=
   prefix=
   if ! command -v git > /dev/null 2>&1; then why="git is missing"
-  elif [ -z "${BASEGIVEN:-}" ] && git -C "$root" config --local --get templatecentral.base > /dev/null 2>&1 \
+  elif [ -z "${BASEGIVEN:-}" ] && base_key "$root" > /dev/null \
     && ! BASEREF=$(cd "$root" && resolve_base 2> "$wd/baseerr"); then
-    why="git config templatecentral.base names no usable base: $(head -n 1 "$wd/baseerr")"
-  elif [ -z "${BASEGIVEN:-}" ] && ! git -C "$root" config --local --get templatecentral.base > /dev/null 2>&1 \
+    why="git config protostar.base names no usable base: $(head -n 1 "$wd/baseerr")"
+  elif [ -z "${BASEGIVEN:-}" ] && ! base_key "$root" > /dev/null \
     && ! BASEREF=$(cd "$root" && resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null); then
-    BASEREF=origin/main; why="the base ref $BASEREF cannot be read (none of the templatecentral.base key, origin/HEAD, origin/main or origin/master resolves), so no day-two allowance is granted"
+    BASEREF=origin/main; why="the base ref $BASEREF cannot be read (none of the protostar.base key, origin/HEAD, origin/main or origin/master resolves), so no day-two allowance is granted"
   elif ! git -C "$root" rev-parse --verify -q "$BASEREF^{commit}" > /dev/null 2>&1; then why="the base ref $BASEREF cannot be read"
   elif ! mb=$(git -C "$root" merge-base "$BASEREF" HEAD 2> /dev/null) || [ -z "$mb" ]; then why="no merge base between $BASEREF and HEAD"
   elif ! prefix=$(git -C "$root" rev-parse --show-prefix 2> /dev/null); then why="cannot locate $root in its repository"

@@ -13,8 +13,8 @@ _here=${BASH_SOURCE[0]%/*}
 . "$_here/lib.sh"
 # One base for every gate: the git config key, else origin/HEAD, origin/main, origin/master. A key that names no usable base stops the push; no base at all falls to the commit that first added .claude/harness.json.
 ref=
-if git config --local --get templatecentral.base > /dev/null 2>&1; then
-  ref=$(resolve_base) || { echo "check-harness-base: git config templatecentral.base names no usable base (see the message above): fix or unset it" >&2; exit 2; }
+if base_key > /dev/null; then
+  ref=$(resolve_base) || { echo "check-harness-base: git config protostar.base names no usable base (see the message above): fix or unset it" >&2; exit 2; }
 else
   ref=$(resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2> /dev/null) || ref=
 fi

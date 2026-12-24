@@ -70,7 +70,7 @@ base_rev_list() {
     base=origin/$target
   elif ! base=$(. scripts/lib.sh && resolve_base); then
     (. scripts/lib.sh && first_push) > /dev/null 2>&1 || fp=$?
-    [ "$fp" -eq 0 ] || die "no tests, and no base branch to compare with, so a removed suite cannot be told from a project that never had one: fetch it (git fetch origin, CI needs fetch-depth 0), or set git config templatecentral.base origin/<branch>."
+    [ "$fp" -eq 0 ] || die "no tests, and no base branch to compare with, so a removed suite cannot be told from a project that never had one: fetch it (git fetch origin, CI needs fetch-depth 0), or set git config protostar.base origin/<branch>."
     return 0
   fi
   mb=$(git merge-base "refs/remotes/$base" HEAD 2> /dev/null) || die "no tests, and no merge base with $base: fetch full history (fetch-depth 0)."

@@ -29,7 +29,7 @@ FAILED=0
 # "@<this> or later → no migration needed". It must stay PINNED at the version where the
 # current harness structure was established, and only bump when the harness structure changes
 # in a breaking way (a major release). Do NOT bump it every plugin release — that would make
-# every existing project falsely report "needs migration". Contrast with `templatecentral_version`
+# every existing project falsely report "needs migration". Contrast with `protostar_version`
 # in harness.json, which tracks plugin semver and is checked against plugin.json separately.
 #
 # v5.0.0 — seeded project skills use directory form `.claude/skills/<name>/SKILL.md`. Flat skill
@@ -1938,12 +1938,12 @@ check_step0_before_install() {
 }
 
 check_harness_version_matches_plugin() {
-  # tc-copy.sh TC_PART=manifest reads templatecentral_version from plugin.json when it writes harness.json.
+  # tc-copy.sh TC_PART=manifest reads protostar_version from plugin.json when it writes harness.json.
   # A semver literal next to the key in skill text would be a second source that drifts on every bump.
-  header "harness.json templatecentral_version is read from plugin.json, never written as a literal"
-  report "$(scan "-E" '"templatecentral_version"[[:space:]]*:[[:space:]]*"[0-9]')" \
-    "a skill writes templatecentral_version as a literal — let tc-copy.sh TC_PART=manifest read it from plugin.json" \
-    "No templatecentral_version literal in skill text"
+  header "harness.json protostar_version is read from plugin.json, never written as a literal"
+  report "$(scan "-E" '"(protostar|templatecentral)_version"[[:space:]]*:[[:space:]]*"[0-9]')" \
+    "a skill writes protostar_version as a literal — let tc-copy.sh TC_PART=manifest read it from plugin.json" \
+    "No protostar_version literal in skill text"
 }
 
 check_agents_marker_not_drifted_to_semver() {

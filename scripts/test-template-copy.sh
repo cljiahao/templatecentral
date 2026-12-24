@@ -1422,7 +1422,7 @@ for st in nextjs fastapi; do
   TC_STACK=$st TC_PART=ci TC_CI=github bash "$SHARED/tc-copy.sh" "$tgt" > /dev/null 2>&1
   out=$(TC_STACK=$st TC_PART=manifest bash "$SHARED/tc-copy.sh" "$tgt" 2>&1); ec=$?
   check 0 "$ec" "part_manifest[$st]: exits 0 ($out)"
-  got=$(python3 -c 'import json, sys; j = json.load(open(sys.argv[1])); print(j["templatecentral_version"], j["stack"], j["adoWiki"], "AGENTS.md" in j["seeded_files"], ".claude/hooks/protect-files.sh" in j["seeded_files"], "CLAUDE.md" in j["seeded_files"])' "$tgt/.claude/harness.json" 2>&1)
+  got=$(python3 -c 'import json, sys; j = json.load(open(sys.argv[1])); print(j["protostar_version"], j["stack"], j["adoWiki"], "AGENTS.md" in j["seeded_files"], ".claude/hooks/protect-files.sh" in j["seeded_files"], "CLAUDE.md" in j["seeded_files"])' "$tgt/.claude/harness.json" 2>&1)
   check "$pv $st False True True False" "$got" "part_manifest[$st]: version from plugin.json, flags, core and hook entries, no CLAUDE.md entry when absent"
   commit_fixture "$tgt"
   vh=$(cd "$tgt" && bash .claude/verify-harness.sh 2>&1); ec=$?

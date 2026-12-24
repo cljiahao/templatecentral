@@ -917,8 +917,8 @@ commit_all
 (cd "$D" && git update-ref refs/remotes/origin/feature main && git branch -q -m main trunk)
 gate
 check 2 "$EC" "push base (c): no resolvable base fails closed ($OUT)"
-has "git config templatecentral.base" "$OUT" "push base (c): the message names the fix"
-has "none of the templatecentral.base key" "$OUT" "push base (c): the gate stops at the resolver, not at a guessed origin/main"
+has "git config protostar.base" "$OUT" "push base (c): the message names the fix"
+has "none of the protostar.base key" "$OUT" "push base (c): the gate stops at the resolver, not at a guessed origin/main"
 # (d) the key also wins when a caller passes its own candidate list, so every gate reads one base.
 (cd "$D" && git update-ref refs/remotes/origin/develop HEAD && git update-ref refs/remotes/origin/main HEAD && git config --local templatecentral.base origin/develop)
 # shellcheck disable=SC1091

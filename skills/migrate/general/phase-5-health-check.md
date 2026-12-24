@@ -51,7 +51,7 @@ it does not clobber.
 
 Then run `bash "<skill-dir>/general/harness-live.sh" <project-dir>` and print its output: matching hashes show the files are canonical, not that the harness is wired. The git-hook check proves each hook file calls lefthook at top level or through the generated `call_lefthook` function, and does not prove that a deliberately obfuscated hook is live. Each FAIL is a wiring gap; list it for Step 5d or for the user (a missing tool).
 
-If all files are `UNCHANGED`, `templatecentral_version` equals the current plugin version, the `AGENTS.md` import is present **and** the live check exits 0, print:
+If all files are `UNCHANGED`, `protostar_version` (older projects: `templatecentral_version`) equals the current plugin version, the `AGENTS.md` import is present **and** the live check exits 0, print:
 ```
 ✓ All harness files match their templateCentral origin and are up to date. No action needed.
 ```
@@ -72,7 +72,7 @@ If any file is `MISSING`, print a warning:
 
 Canonical content comes from the template files (`phase-4-upgrade.md` Step 4d) and the harness kit loaded by `implementation.md`.
 
-Offer this when there is something to apply: a `MODIFIED`/`MISSING` file, a missing `AGENTS.md` import, or a `harness.json.templatecentral_version` older than the plugin. **Never write without explicit user approval.** Present a dry-run plan (per file: action + diff preview), then on approval apply per **file class**:
+Offer this when there is something to apply: a `MODIFIED`/`MISSING` file, a missing `AGENTS.md` import, or a `harness.json.protostar_version` (older projects: `templatecentral_version`) older than the plugin. **Never write without explicit user approval.** Present a dry-run plan (per file: action + diff preview), then on approval apply per **file class**:
 
 - **Enforcement layer** (`.claude/hooks/*` except `local/`, `.claude/comment-hygiene-patterns.txt`, `lefthook.yml`, `.lefthook/*`, `.gitleaks.toml`, `.claude/ci-gates.sh`, the host's CI file, `.claude/verify-harness.sh`, `.claude/regen-harness.sh`): these are not meant to be hand-edited (the verifier flags them), and a re-sync resets them to canonical. **Overwrite** file by file (never a bulk `cp -R`) with the canonical file from `<skill-dir>/../scaffold/shared/template/`, `template-ts/` or `template-py/`, or `template-ci/` for the CI file, as `<skill-dir>/../scaffold/shared/template.manifest` lists. The `TC_PART=ci` runs of the copy script are scaffold-only; re-sync the CI file by hand under the same rules. `protect-files.sh` asks per write, so show these diffs in the dry-run plan. If one was `MODIFIED`, warn, and check whether a `templatecentral:add` capability extended it (e.g. `add (redaction)` in `user-prompt-guard`); if so, name the capability to re-apply. Any other local edit to a canonical hook moves into a `.claude/hooks/local/` script with its own `settings.json` entry (kit Step A, "Project-local guards") in the same re-sync, so the rule survives.
 - **User-co-owned** (`AGENTS.md`, `CLAUDE.md`, `.claude/skills/<stack>-verify/SKILL.md`, `.claude/skills/skill-audit/SKILL.md`, nextjs `next-migrate`):
@@ -106,7 +106,7 @@ Offer this when there is something to apply: a `MODIFIED`/`MISSING` file, a miss
 ```bash
 # refresh the base snapshot to the new canonical content
 for p in <files written>; do mkdir -p ".claude/.harness-base/$(dirname "$p")"; cp "$p" ".claude/.harness-base/$p"; done
-# recompute origin_hash for each in harness.json, and bump templatecentral_version to "$PLUGIN_VER"
+# recompute origin_hash for each in harness.json, and bump the version key(s) it already holds to "$PLUGIN_VER", renaming none
 bash .claude/verify-harness.sh   # confirm the enforcement layer is clean post-sync
 bash "<skill-dir>/general/harness-live.sh" .   # confirm it is still wired
 ```
