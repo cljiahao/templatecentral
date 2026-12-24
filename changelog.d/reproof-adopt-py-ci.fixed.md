@@ -1,6 +1,0 @@
-- A FastAPI project with a TypeScript frontend folder can run the comments gate: the TypeScript reader `scripts/check-comments.mjs` is now seeded for every stack, so a change under `frontend/` is judged instead of stopping with exit 2.
-- The adopt guide formats legacy FastAPI and TypeScript code in a formatting-only change merged into the base branch before the adoption pull request, so the seeded format check passes and the comments and diff-coverage gates do not judge the reformatted lines.
-- The quality compare no longer counts findings of newly enabled ESLint rules as worse on TypeScript stacks, as it already did for ruff.
-- The adopt guide states when to run the baseline step: after the manifest is written and before the liveness check.
-- An adopted Next.js project no longer records `pino-pretty` or the unused `RouteContext` type as dead-code debt.
-- The Python CI pipelines install a recorded frontend folder and set `BUNDLE_DIR`, so its bundle size is enforced.

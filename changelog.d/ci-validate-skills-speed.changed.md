@@ -1,1 +1,0 @@
-- `validate-skills.yml` finishes sooner on a code PR: the keyless gate tests, AGENTS.md trim tests and refresh adopt-route tests run as parallel jobs, and `run-gates.test.sh` has its own job. Every job is required by `All checks`, and every runner covers the same test set.

@@ -1,2 +1,0 @@
-- A Python quality-baseline compare no longer counts findings of ruff rules that only the after run enables (the seeded rules a refresh or adoption adds) as worse; it lists them with their counts, and a new finding of a rule enabled before still fails. `--full` tables gain `lint findings by rule` and `lint rules enabled` rows.
-- `harness-live.sh` names the regen step, not a sidecar merge, when `verify-harness.sh` fails with no merge waiting.

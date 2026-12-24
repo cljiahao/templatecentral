@@ -1,1 +1,0 @@
-- The changelog script headers and `changelog.d/README.md` say that `--fold` is only for a version that is not published as an immutable GitHub release. (repo-internal)

@@ -1,1 +1,0 @@
-- CI installs a pinned lefthook, so the live pre-push probes run there, and skipping them under CI fails. The release-age install retry now waits out a 15 minute release train, and the fastapi boundaries test repairs a corrupt uv cache once. (repo-internal)

@@ -1,1 +1,0 @@
-- `migrate` refresh with `--apply --baseline` no longer fails on a project whose `.claude/harness.json` is pretty-printed, such as one seeded by 6.0.3: the manifest readers accept any JSON layout and either key order, and the before/after compare reads commits from the project, not the current directory.

@@ -1,1 +1,0 @@
-- Seeded TypeScript stacks (Next.js, Vite + React, NestJS) lint `@typescript-eslint/no-explicit-any`, `switch-exhaustiveness-check` and `consistent-type-assertions` (object-literal assertions refused) as errors; Next.js and Vite + React now lint with type information, and the seeded components wrap their props in `Readonly<>` for the type-aware Sonar rules that turns on.

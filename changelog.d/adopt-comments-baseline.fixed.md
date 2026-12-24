@@ -1,1 +1,0 @@
-- Adopting a project no longer blocks the first push on comments it already had: `--gate-baseline` now records comment findings per file (gate `comments`), and `check-comments.sh` in whole-content mode fails only on a file over its recorded count. Changed lines are judged as before.

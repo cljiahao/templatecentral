@@ -1,1 +1,0 @@
-- Seeded `scripts/check-red-on-base.sh <ts|py>` (gate `redonbase`, pre-push and CI): a push or pull request that adds a `changelog.d/<slug>.fixed.md` fragment must add or change a test file that fails against the merge base, so a fix cannot ship with a test that would pass without it. Nothing runs when no fixed fragment is added.

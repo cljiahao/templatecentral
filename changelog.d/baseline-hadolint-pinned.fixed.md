@@ -1,1 +1,0 @@
-- `gate-baseline.sh` now gets the same pinned, checksum-verified hadolint as `ci-gates.sh dockerfile` (one shared `ensure_hadolint` in `scripts/lib.sh`), so adopting a project on a machine without hadolint records the findings the CI dockerfile gate checks and the first push no longer fails. Offline, the NOTE path is unchanged.

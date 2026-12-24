@@ -1,1 +1,0 @@
-- `check-tests-wired.sh` now reads job env, step env and earlier `$GITHUB_ENV` writes, and fails when a lefthook suite runs without `LEFTHOOK_BIN`.

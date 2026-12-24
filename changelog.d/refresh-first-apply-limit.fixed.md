@@ -1,1 +1,0 @@
-- migrate: the `harness-refresh.sh` first-apply comment states that `.claude/test-count.txt` is the only signal of an earlier apply (seeded files such as `.claude/gates.txt` exist before adopt-install step 11) and names the limit for a project without `scripts/check-test-count.sh`.

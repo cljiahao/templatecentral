@@ -1,4 +1,0 @@
-- Adopting a project with no `AGENTS.md` no longer records the copied template's stack-guide references as docs debt: the adopt guide drops them and runs the docs check before the baseline.
-- The adopt guide installs `diff-cover`, and gives a frontend folder a `knip.jsonc` with no entry pattern that matches nothing.
-- `harness-merge.sh` prints the script's real path in its `--take-seeded` command.
-- A fresh Next.js scaffold has headroom above the branch coverage floor, and `remove-example` no longer leaves an unused import that fails the next commit.

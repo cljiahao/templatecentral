@@ -1,1 +1,0 @@
-- `remove-example` lowers `min_tests` in `.claude/test-count.txt` by the number of example tests it removes, so the test-count gate no longer fails after the cleanup.

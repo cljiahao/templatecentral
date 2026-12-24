@@ -1,1 +1,0 @@
-- `scripts/hook-speed.real.test.sh` times `lefthook run pre-commit` and `lefthook run pre-push` on a real nextjs and a real fastapi scaffold and fails over the documented budgets (10 s and 2 minutes). It prints both timings and each step's time every run. CI runs it in the `complexity-real-tests` job.

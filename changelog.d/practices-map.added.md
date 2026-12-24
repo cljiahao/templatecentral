@@ -1,1 +1,0 @@
-- New `docs/practices.md` maps the vstack, AEVF (all 18 principles), Lauren Tan and other vocsong practices to the seeded files that implement them, with a status per row; `scripts/practices-map.test.sh` fails when a named path does not exist.

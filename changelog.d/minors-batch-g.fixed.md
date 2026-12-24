@@ -1,1 +1,0 @@
-- `quality-baseline.sh compare` counts a seeded exclusion that a person writes a second time, and the seeded `gate-baseline.sh growth` refuses a baseline path that is absolute or has a `..` segment.
