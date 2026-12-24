@@ -583,8 +583,10 @@ seed "$T/mc-link"; printf 'x\n' >"$T/mc-link/merge-target"; ln -s merge-target "
 seed "$T/mc-config"; mkdir -p "$T/mc-config/.config"; printf 'x\n' >"$T/mc-config/.config/$MC"
 seed "$T/mc-case"; printf 'x\n' >"$T/mc-case/Lefthook.yml.templatecentral-new"
 seed "$T/mc-ext"; printf 'x\n' >"$T/mc-ext/$MC.yml"
+seed "$T/mc-dangling"; ln -s no-such-target "$T/mc-dangling/$MC"
+seed "$T/mc-folder"; mkdir "$T/mc-folder/$MC"
 for nm in lefthook-local.yml lefthook.yaml .lefthook.toml; do seed "$T/mc-with-$nm"; printf 'x\n' >"$T/mc-with-$nm/$MC"; printf 'x\n' >"$T/mc-with-$nm/$nm"; done
-for v in link config case ext with-lefthook-local.yml with-lefthook.yaml with-.lefthook.toml; do
+for v in link dangling folder config case ext with-lefthook-local.yml with-lefthook.yaml with-.lefthook.toml; do
   out=$(run "$T/mc-$v"); check "merge copy $v: fails" 1 $?; contains "merge copy $v: overlay message" "can change the pre-commit hook" "$out"
 done
 gl_variant "$T/mc-nogl" 'true' 0; printf 'x\n' >"$T/mc-nogl/$MC"; out=$(run "$T/mc-nogl"); check "merge copy next to a lefthook.yml without gitleaks: fails" 1 $?; contains "merge copy without gitleaks: named" "FAIL lefthook.yml gitleaks" "$out"
