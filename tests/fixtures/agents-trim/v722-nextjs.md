@@ -22,7 +22,7 @@ src/app/api/            — API route handlers
 src/features/<name>/    — feature modules: api/, components/, hooks/, types.ts
 src/components/ui/      — shadcn primitives (CLI-managed, do not edit directly)
 src/components/widgets/ — reusable composed components (project-owned)
-src/proxy.ts            — frame protection (APPCENTRAL_PORTAL_ORIGIN); auth route protection after `templatecentral:add (auth)`
+src/proxy.ts            — frame protection (EMBED_PARENT_ORIGIN); auth route protection after `templatecentral:add (auth)`
 src/lib/auth.ts         — auth layer (after `templatecentral:add (auth)`)
 src/integrations/database/ — database layer (after `templatecentral:add (database)`)
 src/lib/constants/env.ts — environment constants

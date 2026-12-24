@@ -330,7 +330,7 @@ check "retired match: project tool with the path as an option value (string form
 check "retired match: bash -c with the path in a string kept" True "$(hookhas "$d/.claude/settings.json" 'echo .claude/hooks/old-retired.sh')"
 check "retired match: project tool with no retired mention kept" True "$(hookhas "$d/.claude/settings.json" project-lint.sh)"
 
-# retired hook, file not on the shipped list but equal to the copy harness.json records as seeded (pencentral shape): the project never changed it, entry dropped
+# retired hook, file not on the shipped list but equal to the copy harness.json records as seeded (shape-c): the project never changed it, entry dropped
 mkharness() { printf '{ "seeded_files": { "%s": { "origin_hash": "%s", "path": "%s" } } }\n' "$2" "$3" "$2" >"$1/.claude/harness.json"; }
 d=$(fixture r5 .claude/settings.json "$T/proj-retired.json" "$TPL_TS"); mkdir -p "$d/.claude/hooks"; printf 'seeded by an older release\n' >"$d/.claude/hooks/old-retired.sh"
 mkharness "$d" .claude/hooks/old-retired.sh "$(sha "$d/.claude/hooks/old-retired.sh")"
@@ -343,21 +343,21 @@ out=$(runcopy "$d" .claude/settings.json); check "retired hook (edited after rec
 check "retired hook (edited after record): entry kept" True "$(hookhas "$d/.claude/settings.json" old-retired.sh)"
 contains "retired hook (edited after record): the keep names the cause" "holds your own changes" "$out"
 
-# ---- verify-harness.sh: a file that harness.json records as seeded is replaced, the lines the template lacks are named (appcentral and devcentral shapes)
-cat >"$T/vh-devcentral.sh" <<'V'
+# ---- verify-harness.sh: a file that harness.json records as seeded is replaced, the lines the template lacks are named (shape-b and shape-a)
+cat >"$T/vh-shape-a.sh" <<'V'
 #!/usr/bin/env bash
 # Harness integrity sensor, as adapted by a project header that no release ever shipped.
 set -euo pipefail
 manifest=".claude/harness.json"
 echo "old body"
 V
-cat >"$T/vh-appcentral.sh" <<'V'
+cat >"$T/vh-shape-b.sh" <<'V'
 #!/usr/bin/env bash
 set -euo pipefail
 guard='^(\.husky/[^/_]+$|\.claude/hooks/|\.claude/settings\.json$)'
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 V
-for shape in devcentral appcentral; do
+for shape in shape-a shape-b; do
   d=$(fixture vh-$shape .claude/verify-harness.sh "$T/vh-$shape.sh" "$TPL_VH")
   mkharness "$d" .claude/verify-harness.sh "$(sha "$T/vh-$shape.sh")"
   out=$(run "$d" .claude/verify-harness.sh); check "verify $shape shape: recorded copy is replaced, exit 0" 0 $?
@@ -365,12 +365,12 @@ for shape in devcentral appcentral; do
   check "verify $shape shape: sidecar removed" no "$([ -e "$d/.claude/verify-harness.sh.templatecentral-new" ] && echo yes || echo no)"
   contains "verify $shape shape: the dropped lines are named" "these" "$out"
 done
-contains "verify appcentral shape: the husky guard line is named" "guard='^(\\.husky" "$out"
+contains "verify shape-b shape: the husky guard line is named" "guard='^(\\.husky" "$out"
 # an edit after the record is still a project change: refused as before
-d=$(fixture vh-edited .claude/verify-harness.sh "$T/vh-appcentral.sh" "$TPL_VH")
-mkharness "$d" .claude/verify-harness.sh "$(sha "$T/vh-devcentral.sh")"
+d=$(fixture vh-edited .claude/verify-harness.sh "$T/vh-shape-b.sh" "$TPL_VH")
+mkharness "$d" .claude/verify-harness.sh "$(sha "$T/vh-shape-a.sh")"
 out=$(run "$d" .claude/verify-harness.sh); check "verify edited after record: refused exits 1" 1 $?
-check "verify edited after record: file untouched" "$(sha "$T/vh-appcentral.sh")" "$(sha "$d/.claude/verify-harness.sh")"
+check "verify edited after record: file untouched" "$(sha "$T/vh-shape-b.sh")" "$(sha "$d/.claude/verify-harness.sh")"
 
 # a re-baselined edit (regen-harness.sh stored the edited file's hash) reads as the seeded copy and is replaced; more than 20 dropped lines end with an "and N more" line
 { echo '#!/usr/bin/env bash'; i=1; while [ "$i" -le 25 ]; do echo "echo project-only-line-$i"; i=$((i + 1)); done; } >"$T/vh-rebaselined.sh"
