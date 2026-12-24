@@ -20,7 +20,7 @@ die() {
   exit 2
 }
 
-. "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
+. "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate"
 declare -F tc_lib_loaded > /dev/null || die "scripts/lib.sh is empty or incomplete"
 
 # The budget file path can widen the gate, so it is not allowed in GitHub Actions or Azure Pipelines.
@@ -49,11 +49,11 @@ if [ -n "${BUNDLE_DIR:-}" ]; then
 fi
 
 # The stack recorded when the harness was seeded (a frozen file). A missing file, or one with no parsable "stack", is refused: with the stack unknown the gate could skip a project that does emit a bundle.
-if [ ! -f "$root/.claude/harness.json" ]; then die "$root/.claude/harness.json is missing, so the stack is unknown and the gate cannot tell whether this project emits a bundle. Restore it with the harness refresh (templatecentral:migrate)."; fi
+if [ ! -f "$root/.claude/harness.json" ]; then die "$root/.claude/harness.json is missing, so the stack is unknown and the gate cannot tell whether this project emits a bundle. Restore it with the harness refresh (protostar:migrate)."; fi
 recorded=$(sed -n '/"stack"[[:space:]]*:/{s/^.*"stack"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p;q;}' "$root/.claude/harness.json") || die "cannot read $root/.claude/harness.json"
 case "$recorded" in
   nextjs | vite-react | nestjs | fastapi) ;;
-  *) die "$root/.claude/harness.json has no \"stack\" of nextjs, vite-react, nestjs or fastapi (got '$recorded'), so the gate cannot tell whether this project emits a bundle. Restore the file with the harness refresh (templatecentral:migrate)." ;;
+  *) die "$root/.claude/harness.json has no \"stack\" of nextjs, vite-react, nestjs or fastapi (got '$recorded'), so the gate cannot tell whether this project emits a bundle. Restore the file with the harness refresh (protostar:migrate)." ;;
 esac
 
 if ls next.config.* > /dev/null 2>&1; then

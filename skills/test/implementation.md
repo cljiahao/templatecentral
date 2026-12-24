@@ -4,13 +4,13 @@
 
 # Test Agent
 
-Write the few tests that protect behaviour you added or changed, run the suite, report. Apply the test-value rule in `docs/CONSTITUTION.md` §4 (migrated projects without it: run `templatecentral:migrate` to add it).
+Write the few tests that protect behaviour you added or changed, run the suite, report. Apply the test-value rule in `docs/CONSTITUTION.md` §4 (migrated projects without it: run `protostar:migrate` to add it).
 
-**Called by `templatecentral:scaffold`:** run the existing suite only (step 2) and report `Tests written: none (scaffold run)`. Template code ships with its own tests; do not load `templatecentral:add (test)`.
+**Called by `protostar:scaffold`:** run the existing suite only (step 2) and report `Tests written: none (scaffold run)`. Template code ships with its own tests; do not load `protostar:add (test)`.
 
 ## Steps
 
-1. For code added or changed this session: list its distinct behaviours, check which existing tests already cover them, extend those, write new tests only for the gap. If not called by `add`, load the stack's test conventions via `templatecentral:add (test)` first
+1. For code added or changed this session: list its distinct behaviours, check which existing tests already cover them, extend those, write new tests only for the gap. If not called by `add`, load the stack's test conventions via `protostar:add (test)` first
 2. Run the suite: `pnpm test` (Next.js / Vite-React / NestJS) or `python -m pytest test/ -q` (FastAPI)
 3. Report (see Reporting)
 

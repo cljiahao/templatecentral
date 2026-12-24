@@ -1,11 +1,11 @@
 <!-- ref: add/auth/fastapi.md
      loaded-by: add/SKILL.md
-     prereq: Stack = FastAPI. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = FastAPI. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI
 
 Adds JWT authentication to a templateCentral FastAPI project.
 
-> **Stub notice:** the auth service is intentionally incomplete — `register_user` stores nothing and `login_user` raises HTTP 501 until `templatecentral:add` (database) completes it.
+> **Stub notice:** the auth service is intentionally incomplete — `register_user` stores nothing and `login_user` raises HTTP 501 until `protostar:add` (database) completes it.
 
 ### Dependencies
 
@@ -91,7 +91,7 @@ def get_item(
     return ItemResponse.model_validate(item)
 ```
 
-Once `templatecentral:add` (database) adds a users store, make `get_current_roles` read the user's roles from it.
+Once `protostar:add` (database) adds a users store, make `get_current_roles` read the user's roles from it.
 
 #### 6. Create Auth Service
 
@@ -140,7 +140,7 @@ async def get_me(user_id: Annotated[str, Depends(get_current_user)]) -> UserResp
     """Get the current authenticated user; the lookup arrives with the database capability."""
     raise HTTPException(
         status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Database integration required. Run `templatecentral:add` (database) to complete auth.",
+        detail="Database integration required. Run `protostar:add` (database) to complete auth.",
     )
 ```
 
@@ -178,7 +178,7 @@ def auth_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token('test-user')}"}
 ```
 
-**`test/test_api/test_auth.py`** — covers the parts that stay unchanged when `templatecentral:add` (database) completes the stubs
+**`test/test_api/test_auth.py`** — covers the parts that stay unchanged when `protostar:add` (database) completes the stubs
 
 **`test/test_api/test_authz.py`** — a probe app tests the real dependencies apart from any feature router
 
@@ -186,7 +186,7 @@ def auth_headers() -> dict[str, str]:
 
 **Apply when a browser SPA calls this API** — Vite + React auth (sends `credentials: 'include'` + `X-CSRF-Token`, never Bearer) or Next.js client components. Without it every guarded route answers that SPA with 401.
 
-**Same-origin only:** the SPA reaches this API through a reverse proxy on its own origin (Vite `server.proxy`, nginx `location /api/`, or Next.js `rewrites()` — snippets in `templatecentral:standards (full-stack-pairing)`); `XSRF-TOKEN` is host-only, so from another host every non-GET 403s.
+**Same-origin only:** the SPA reaches this API through a reverse proxy on its own origin (Vite `server.proxy`, nginx `location /api/`, or Next.js `rewrites()` — snippets in `protostar:standards (full-stack-pairing)`); `XSRF-TOKEN` is host-only, so from another host every non-GET 403s.
 
 Design (OWASP CSRF + Session Management cheat sheets, RFC 10017 *OAuth 2.0 for Browser-Based Applications* §6.1 cookie rules): the JWT rides in an `HttpOnly; Secure; SameSite=Strict; Path=/` cookie named `__Host-session` (`session` in dev, where `Secure` is off for plain-http localhost) — never in JS-readable storage. Unsafe methods carry a **signed double-submit** CSRF token: the readable `XSRF-TOKEN` cookie holds `nonce.HMAC(key, session, nonce)`, the SPA echoes it in `X-CSRF-Token`, and the server recomputes the HMAC against the session cookie — so a token injected from a sibling subdomain or another session fails. Bearer requests skip the check (browsers never attach `Authorization` themselves), so API clients are unaffected.
 
@@ -226,7 +226,7 @@ def verify_csrf_token(token: str, session: str) -> bool:
     )
 ```
 
-**2. `src/api/dependencies/auth.py`** — replace the file. `get_current_user` keeps its name and return value, so every guarded route gains cookie support with no edits; keep any line `templatecentral:add (logging)` added (e.g. `request.state.user_id = user_id` before the return):
+**2. `src/api/dependencies/auth.py`** — replace the file. `get_current_user` keeps its name and return value, so every guarded route gains cookie support with no edits; keep any line `protostar:add (logging)` added (e.g. `request.state.user_id = user_id` before the return):
 
 ```python
 from typing import Annotated
@@ -345,7 +345,7 @@ def logout(response: Response) -> None:
     clear_session_cookies(response)
 ```
 
-`/session` needs no CSRF token: `require_json` answers 415 to anything but `Content-Type: application/json` (FastAPI would otherwise parse a body with *no* Content-Type as JSON — a CORS-simple request that skips preflight), and a cross-origin JSON `fetch` must pass a CORS preflight the allowlist rejects (OWASP's custom-request-header defense). Rate-limit it like `/login` (see Rate Limiting). When `templatecentral:add (database)` completes the stubs, `/session` changes the way `/login` does: it takes the same `db` parameter, and with the async MongoDB guides (PyMongo async, Beanie) it becomes `async` and awaits `login_user`.
+`/session` needs no CSRF token: `require_json` answers 415 to anything but `Content-Type: application/json` (FastAPI would otherwise parse a body with *no* Content-Type as JSON — a CORS-simple request that skips preflight), and a cross-origin JSON `fetch` must pass a CORS preflight the allowlist rejects (OWASP's custom-request-header defense). Rate-limit it like `/login` (see Rate Limiting). When `protostar:add (database)` completes the stubs, `/session` changes the way `/login` does: it takes the same `db` parameter, and with the async MongoDB guides (PyMongo async, Beanie) it becomes `async` and awaits `login_user`.
 
 No CORS change: the SPA's proxied requests are same-origin and never preflight.
 

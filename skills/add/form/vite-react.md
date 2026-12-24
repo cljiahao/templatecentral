@@ -1,6 +1,6 @@
 <!-- ref: add/form/vite-react.md
      loaded-by: add/SKILL.md
-     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 # Add a Form to Vite + React
 
@@ -146,4 +146,4 @@ export function ContactPage() {
 ## Rules
 
 - **Client-side validation is UX, not security** — the backend endpoint has to re-validate the same payload.
-- Complex validation (files, passwords, OWASP/CWE): `templatecentral:standards` (validation-patterns).
+- Complex validation (files, passwords, OWASP/CWE): `protostar:standards` (validation-patterns).

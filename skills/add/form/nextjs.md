@@ -1,6 +1,6 @@
 <!-- ref: add/form/nextjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 # Add a Form to Next.js
 
@@ -120,7 +120,7 @@ export * from './components';
 
 ### 4. Use in a Page
 
-Create the route with `templatecentral:add (page)` — it covers placement and, once auth is installed, the `PUBLIC_PATHS` entry a public form page needs.
+Create the route with `protostar:add (page)` — it covers placement and, once auth is installed, the `PUBLIC_PATHS` entry a public form page needs.
 
 ```tsx
 import { ContactForm } from '@/features/<feature>';
@@ -140,4 +140,4 @@ export default function ContactPage() {
 ## Rules
 
 - **Client-side validation is not a security boundary** — any client can skip `zodResolver`. The server action / route handler re-parses the same schema (`contactFormSchema.safeParse(values)`) and reject on failure before any side effect.
-- Complex validation (files, passwords, OWASP/CWE): `templatecentral:standards` (validation-patterns).
+- Complex validation (files, passwords, OWASP/CWE): `protostar:standards` (validation-patterns).

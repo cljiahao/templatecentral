@@ -25,7 +25,7 @@ trap 'rm -rf "$tmp"' EXIT
 stop() { echo "set-coverage-floor: $2" >&2; exit "$1"; }
 refuse() { stop 2 "$1"; }
 
-. "$(dirname "$0")/lib.sh" 2> /dev/null || refuse "scripts/lib.sh is missing or unreadable, so the floor cannot be set; restore it with templatecentral:migrate"
+. "$(dirname "$0")/lib.sh" 2> /dev/null || refuse "scripts/lib.sh is missing or unreadable, so the floor cannot be set; restore it with protostar:migrate"
 
 plain_num() { case "$1" in '' | *[!0-9.]* | .* | *. | *.*.*) return 1 ;; esac; }
 positive() { [ "$(awk -v v="$1" 'BEGIN { print (v + 0 > 0) ? 1 : 0 }')" -eq 1 ]; }
@@ -187,10 +187,10 @@ else
     . .venv/bin/activate
     set -u
   fi
-  command -v py_pythonpath > /dev/null 2>&1 || refuse "scripts/lib.sh is out of date (no py_pythonpath), so the coverage run cannot get its PYTHONPATH; restore it with templatecentral:migrate"
+  command -v py_pythonpath > /dev/null 2>&1 || refuse "scripts/lib.sh is out of date (no py_pythonpath), so the coverage run cannot get its PYTHONPATH; restore it with protostar:migrate"
   pp=$(py_pythonpath 2> /dev/null) || pp=
   if [ -n "$pp" ]; then export PYTHONPATH="$pp${PYTHONPATH:+:$PYTHONPATH}"; fi
-  [ -f scripts/py-test-dirs.sh ] || refuse "scripts/py-test-dirs.sh is missing, so the test folders cannot be resolved; restore it with templatecentral:migrate"
+  [ -f scripts/py-test-dirs.sh ] || refuse "scripts/py-test-dirs.sh is missing, so the test folders cannot be resolved; restore it with protostar:migrate"
   dirs=$(bash scripts/py-test-dirs.sh) || refuse "scripts/py-test-dirs.sh found no test folder (message above)"
   darr=()
   while IFS= read -r w; do

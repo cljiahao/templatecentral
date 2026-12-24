@@ -1,6 +1,6 @@
 <!-- ref: add/logging/fastapi.md
      loaded-by: add/SKILL.md
-     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI — Structured Logging (structlog)
 
 **What already exists in the template:**
@@ -91,7 +91,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan, title=common_settings.PROJECT_NAME, ...)
 ```
 
-`user_id` is `None` until authentication is wired — after `templatecentral:add` (auth), add a `request: Request` parameter to `get_current_user` and set `request.state.user_id = user_id` before returning. `log_requests` reads `request.state` after `await call_next(request)`, so it picks the value up with no other change.
+`user_id` is `None` until authentication is wired — after `protostar:add` (auth), add a `request: Request` parameter to `get_current_user` and set `request.state.user_id = user_id` before returning. `log_requests` reads `request.state` after `await call_next(request)`, so it picks the value up with no other change.
 
 Unhandled exceptions are already logged by the `Exception` handler in `src/error_handler.py`; Tier 1 needs no wiring.
 

@@ -1,6 +1,6 @@
 <!-- ref: add/error-handling/fastapi.md
      loaded-by: add/SKILL.md
-     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI — Error Handling
 
 > **Migration note — response format change**

@@ -1,6 +1,6 @@
 <!-- ref: standards/validation-patterns/vite-react.md
      loaded-by: standards/SKILL.md
-     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 ### Vite + React (TypeScript + React Hook Form + Zod)
 
 **1. Forms and uploads**
@@ -13,7 +13,7 @@ Upload forms: derive the `accept` attribute from `ALLOWED_UPLOAD_EXTENSIONS` so 
 
 **2. Service through `ApiClient`, with Response Validation**
 
-Every call goes through `ApiClient` (`src/lib/clients/api-client.ts`, defined in `templatecentral:standards (full-stack-pairing)`): it maps non-2xx to `APIError`, passes `FormData` through, and — with `templatecentral:add (auth)` — sends the session cookie plus `X-CSRF-Token` on POSTs. These examples need a paired backend.
+Every call goes through `ApiClient` (`src/lib/clients/api-client.ts`, defined in `protostar:standards (full-stack-pairing)`): it maps non-2xx to `APIError`, passes `FormData` through, and — with `protostar:add (auth)` — sends the session cookie plus `X-CSRF-Token` on POSTs. These examples need a paired backend.
 
 `id` from `useParams` is user input: validate it, then `encodeURIComponent` it so a `/` or `?` cannot rewrite the URL.
 

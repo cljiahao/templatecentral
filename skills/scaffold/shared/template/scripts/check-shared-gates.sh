@@ -11,7 +11,7 @@ die() {
   echo "check-shared-gates: $1" >&2
   exit 1
 }
-. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-shared-gates: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-shared-gates: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null || { echo "check-shared-gates: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 mode=${1:-}
@@ -115,7 +115,7 @@ pick_base() {
 case "$mode" in
   changelog)
     pick_base
-    [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with templatecentral:migrate"
+    [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with protostar:migrate"
     bash .claude/ci-gates.sh changelog "$branch"
     ;;
   coverage)
@@ -135,10 +135,10 @@ case "$mode" in
       exit 0
     fi
     # An adopted project must hold a line coverage floor in its own config; this runs before the first-push skip so a missing floor never passes silently.
-    [ -f scripts/set-coverage-floor.sh ] || die "scripts/set-coverage-floor.sh is missing; restore it with templatecentral:migrate"
+    [ -f scripts/set-coverage-floor.sh ] || die "scripts/set-coverage-floor.sh is missing; restore it with protostar:migrate"
     bash scripts/set-coverage-floor.sh --check || die "the coverage floor check failed (above); run: bash scripts/set-coverage-floor.sh"
     pick_base
-    [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with templatecentral:migrate"
+    [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with protostar:migrate"
     # With no CI file, nothing but .claude/ci-gates.sh holds the pin and floor, so it must match its recorded hash before it decides.
     check_ci_paths
     have_ci=""
@@ -154,12 +154,12 @@ case "$mode" in
     DIFF_COVER_OUTPUT="$out" bash .claude/ci-gates.sh diffcover "$branch"
     ;;
   duplication)
-    [ -f .jscpd.json ] || die ".jscpd.json is missing; restore it with templatecentral:migrate"
+    [ -f .jscpd.json ] || die ".jscpd.json is missing; restore it with protostar:migrate"
     # A baseline file with a duplication entry (recorded at adoption by gate-baseline.sh) turns the rule into "no file may hold more clones than recorded". The file is checked first: a corrupt, linked or non-v3 file, or a missing helper, is exit 2, never a pass. No file, or a valid one with no duplication entry, keeps the plain jscpd threshold run below.
     baselined=0
     if [ -e .claude/gate-baseline.txt ] || [ -L .claude/gate-baseline.txt ]; then
       if [ -L scripts/gate-baseline.sh ] || [ ! -s scripts/gate-baseline.sh ]; then
-        echo "check-shared-gates: .claude/gate-baseline.txt exists but scripts/gate-baseline.sh is missing, linked or empty; restore it with templatecentral:migrate" >&2
+        echo "check-shared-gates: .claude/gate-baseline.txt exists but scripts/gate-baseline.sh is missing, linked or empty; restore it with protostar:migrate" >&2
         exit 2
       fi
       bash scripts/gate-baseline.sh -C . validate >/dev/null || { echo "check-shared-gates: .claude/gate-baseline.txt is not a valid v3 baseline (above); fix it or record the baseline again" >&2; exit 2; }

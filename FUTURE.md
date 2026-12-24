@@ -14,7 +14,7 @@ Seam: `[[post-harness]]` markers inside scaffold templates (`skills/scaffold/*/s
 
 ## Community Skill Registry
 
-A curated registry of third-party skills that extend templateCentral stacks (e.g. Stripe, Resend, Sentry integrations) discoverable via `templatecentral:add`.
+A curated registry of third-party skills that extend templateCentral stacks (e.g. Stripe, Resend, Sentry integrations) discoverable via `protostar:add`.
 Seam: `skills/add/` directory structure supports new capability directories.
 
 ## Automated Ecosystem Refresh
@@ -43,7 +43,7 @@ The `add` and `migrate` leaves follow the same plan: a fence that creates a new 
 
 Original proposal: Each scaffold `source-files.md` exceeds the 5,000-token skill re-attach budget. Split into phases (phase-1-core.md, phase-2-auth-hooks.md, etc.) so post-compaction recovery loads only the needed phase. (The shared harness kit has been split into per-concern `scaffold/shared/harness-kit-*.md` files; the per-stack `source-files.md` files have not.)
 
-### 2. New `templatecentral:add` capabilities under evaluation
+### 2. New `protostar:add` capabilities under evaluation
 
 > The capability × stack matrix is already complete for the current four stacks — apparent gaps (no `database`/`endpoint` for client-only Vite; no `page`/`feature`/`form` for backend stacks) are intentional boundaries, not gaps. The items below are **net-new** capabilities, not gap-fills, and are **demand-gated**: added when a real user asks, not for completeness (the same gate as new frameworks — see §5).
 
@@ -51,7 +51,7 @@ Original proposal: Each scaffold `source-files.md` exceeds the 5,000-token skill
 - **caching (Redis)** — response + query-level caching across all stacks
 - **transactional email** — Resend / Nodemailer integration with template scaffolding
 
-### 3. `templatecentral:migrate` light-adoption simplification
+### 3. `protostar:migrate` light-adoption simplification
 
 The `@1.0.0` two-pass migrate flow for projects with minimal harness drift can be significantly shorter. Evaluate a fast-path that skips Phase 3–4 for projects that only need harness seeding.
 

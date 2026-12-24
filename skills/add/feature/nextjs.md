@@ -1,6 +1,6 @@
 <!-- ref: add/feature/nextjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 # Add a Feature Module
 
@@ -111,7 +111,7 @@ export const ProjectService = {
 };
 ```
 
-`getAll` assumes an unpaginated `GET /api/projects` returning `{ data: ProjectItem[] }`. Once `templatecentral:add (pagination)` is applied, that route returns `{ data: { items, pagination } }`; update the service then, never keep both shapes.
+`getAll` assumes an unpaginated `GET /api/projects` returning `{ data: ProjectItem[] }`. Once `protostar:add (pagination)` is applied, that route returns `{ data: { items, pagination } }`; update the service then, never keep both shapes.
 
 Export from barrel: `api/index.ts`
 
@@ -133,7 +133,7 @@ export type CreateProjectInput = z.input<typeof createProjectSchema>;
 
 ### 5. Create Components (in `components/`)
 
-**Check the component library before writing UI** (`templatecentral:standards` → `code-standards/nextjs.md` → *Component Best Practices*). Prefer existing shadcn primitives and widgets (`custom-card`, `custom-dialog`, `custom-form-field`, `media-card`, `pill`, …) over new ones.
+**Check the component library before writing UI** (`protostar:standards` → `code-standards/nextjs.md` → *Component Best Practices*). Prefer existing shadcn primitives and widgets (`custom-card`, `custom-dialog`, `custom-form-field`, `media-card`, `pill`, …) over new ones.
 
 ```tsx
 // components/project-card.tsx

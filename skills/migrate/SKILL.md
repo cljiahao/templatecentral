@@ -1,5 +1,5 @@
 ---
-name: templatecentral:migrate
+name: protostar:migrate
 description: Use when adopting or upgrading a project, switching its DB access layer, or extracting a Next.js backend — FastAPI, NestJS, Next.js, Vite + React.
 ---
 

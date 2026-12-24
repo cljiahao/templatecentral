@@ -34,7 +34,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 baseline_file=.claude/test-count.txt
-[ -f .claude/harness.json ] || die ".claude/harness.json is missing, so the stack is unknown. Run from the project root, or restore it with the harness refresh (templatecentral:migrate)."
+[ -f .claude/harness.json ] || die ".claude/harness.json is missing, so the stack is unknown. Run from the project root, or restore it with the harness refresh (protostar:migrate)."
 stack=$(sed -n '/^  "stack"[[:space:]]*:/{s/^  "stack"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p;q;}' .claude/harness.json) || die "cannot read .claude/harness.json"
 case "$stack" in
   nextjs | vite-react | nestjs) runner=vitest ;;

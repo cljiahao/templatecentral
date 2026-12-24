@@ -17,7 +17,7 @@ an explicit `## Human Approval Override` section in the PR description.
 - Secrets stay out of code, git, logs and build output. Load them from environment
   variables fed by a secrets manager.
 - Routes that read or change user data authenticate before running business logic.
-  Add authentication (`templatecentral:add auth`) before the first such route.
+  Add authentication (`protostar:add auth`) before the first such route.
 - [Fill in: which mutations must write an audit log, or delete this line]
 
 ## 4. Testing Invariants

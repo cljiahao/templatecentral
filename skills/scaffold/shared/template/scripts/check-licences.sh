@@ -26,7 +26,7 @@ die() {
   printf 'check-licences: %s%s\n' "$1" "$(lock_fix "$1")" >&2
   exit 2
 }
-. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-licences: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-licences: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null && declare -F need_py_helper > /dev/null || { echo "check-licences: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 # Refuses an environment override that could widen the gate when the run is in CI.

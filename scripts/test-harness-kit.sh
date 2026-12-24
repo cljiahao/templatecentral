@@ -1522,7 +1522,7 @@ expect_skill_logged() {
   check "0:$2" "$EC:$logged" "skill-usage-log [$1] $3"
 }
 for m in node py; do
-  expect_skill_logged "$m" 'templatecentral:add' '{"tool_name":"Skill","tool_input":{"args":"a } b","skill":"templatecentral:add"},"tool_response":{"skill":"other"}}'
+  expect_skill_logged "$m" 'protostar:add' '{"tool_name":"Skill","tool_input":{"args":"a } b","skill":"protostar:add"},"tool_response":{"skill":"other"}}'
   expect_skill_logged "$m" 'x' '{"tool_input":{"meta":{"k":"v"},"skill":"x"}}'
   expect_skill_logged "$m" 'tc-audit' '{"tool_response":{"skill":"other"},"tool_input":{"skill":"tc-audit"}}'
   expect_skill_logged "$m" '' 'not json'

@@ -978,6 +978,45 @@ fails comment_narration_scans_template_toml "Change-narration comments" narratio
 fails comment_narration_scans_template_py "Change-narration comments" narration_in_template_py "Updated for python"
 fails comment_narration_scans_template_cjs "Change-narration comments" narration_in_template_cjs "Moved the check here"
 
+# ── check_no_old_skill_prefix ────────────────────────────────────────────────
+# The old prefix is built from a variable so that this file passes the check it tests.
+OLD=templatecentral
+BLOCK_B='<!-- BEGIN:rename-upgrade-steps -->'; BLOCK_E='<!-- END:rename-upgrade-steps -->'
+old_in_skill() { printf 'Run %s:add here.\n' "$OLD" >> "$S/add/SKILL.md"; }
+old_in_root_doc() { printf 'Run %s:scaffold.\n' "$OLD" > "$w/EXAMPLES.md"; }
+old_in_script() { mkdir -p "$w/scripts"; printf '# see %s:migrate\n' "$OLD" > "$w/scripts/zz.sh"; }
+# shellcheck disable=SC2016  # the backticks are markdown, not an expansion
+old_bare_prefix() { printf 'The `%s:` namespace.\n' "$OLD" > "$w/AGENTS.md"; }
+old_beside_marker() { printf '%s: lefthook not found, run %s:add\n' "$OLD" "$OLD" > "$w/zz.sh"; }
+old_in_changelog_elsewhere() { mkdir -p "$w/docs"; printf '%s:add\n' "$OLD" > "$w/docs/CHANGELOG.md"; }
+old_in_readme() { printf '%s\nsteps\n%s\nRun %s:add.\n' "$BLOCK_B" "$BLOCK_E" "$OLD" > "$w/README.md"; }
+old_in_unclosed_block() { printf '%s\nRun %s:add.\n' "$BLOCK_B" "$OLD" > "$w/README.md"; }
+old_in_second_block() { printf '%s\n%s\n%s\nRun %s:add.\n%s\n' "$BLOCK_B" "$BLOCK_E" "$BLOCK_B" "$OLD" "$BLOCK_E" > "$w/README.md"; }
+old_tracked_in_checkout() { old_in_root_doc; git -C "$w" init -q && git -C "$w" add EXAMPLES.md; }
+old_untracked_in_checkout() { git -C "$w" init -q && old_in_root_doc; }
+allowed_changelog() { rm -f "$w/CHANGELOG.md"; printf '%s:add\n' "$OLD" > "$w/CHANGELOG.md"; }
+allowed_fixture() { mkdir -p "$w/tests/fixtures/zz"; printf '%s:add\n' "$OLD" > "$w/tests/fixtures/zz/a.md"; }
+allowed_superseded() { printf '%s:add\n' "$OLD" > "$S/migrate/superseded-zz.txt"; }
+allowed_readme_block() { printf '%s\nWas %s:add.\n%s\n' "$BLOCK_B" "$OLD" "$BLOCK_E" > "$w/README.md"; }
+allowed_shim_marker() { printf '# %s: lefthook not found, hook refused\nOLD_NAMES=%s: lefthook\n' "$OLD" "$OLD" > "$w/zz.sh"; }
+
+fails old_prefix_fails_in_a_skill "Old skill prefix" old_in_skill "add/SKILL.md"
+fails old_prefix_fails_in_a_root_doc "Old skill prefix" old_in_root_doc "EXAMPLES.md:1:"
+fails old_prefix_fails_in_a_script "Old skill prefix" old_in_script "scripts/zz.sh:1:"
+fails old_prefix_fails_without_a_skill_name "Old skill prefix" old_bare_prefix "AGENTS.md:1:"
+fails old_prefix_fails_beside_the_shim_marker "Old skill prefix" old_beside_marker "zz.sh:1:"
+fails old_prefix_fails_in_a_nested_changelog "Old skill prefix" old_in_changelog_elsewhere "docs/CHANGELOG.md:1:"
+fails old_prefix_fails_in_readme_outside_the_block "Old skill prefix" old_in_readme "README.md:4:"
+fails old_prefix_fails_on_an_unclosed_readme_block "Old skill prefix" old_in_unclosed_block "must appear once each"
+fails old_prefix_fails_on_a_second_readme_block "Old skill prefix" old_in_second_block "must appear once each"
+fails old_prefix_fails_on_a_tracked_file_in_a_checkout "Old skill prefix" old_tracked_in_checkout "EXAMPLES.md:1:"
+passes old_prefix_skips_an_untracked_file_in_a_checkout "Old skill prefix" old_untracked_in_checkout
+passes old_prefix_allows_the_changelog "Old skill prefix" allowed_changelog
+passes old_prefix_allows_test_fixtures "Old skill prefix" allowed_fixture
+passes old_prefix_allows_superseded_lists "Old skill prefix" allowed_superseded
+passes old_prefix_allows_the_readme_upgrade_block "Old skill prefix" allowed_readme_block
+passes old_prefix_allows_the_shim_marker "Old skill prefix" allowed_shim_marker
+
 # ── check_scaffold_seeds_complete_harness ────────────────────────────────────
 fails scaffold_seeds_fails_on_empty_match "Scaffold/migrate templates seed the complete harness" no_templates "template file not found"
 fails scaffold_seeds_fails_when_anchor_deleted "Scaffold/migrate templates seed the complete harness" no_stop_hook_guard "missing token: stop_hook_active"

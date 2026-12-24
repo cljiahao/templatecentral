@@ -1,6 +1,6 @@
 <!-- ref: add/test/nestjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = NestJS. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = NestJS. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## NestJS
 
 **Policy**: Same-change Vitest for new/changed controllers, services, repositories (root `AGENTS.md`, `code-standards/`). Apply the test-value rule (`docs/CONSTITUTION.md` §4).
@@ -8,7 +8,7 @@
 ### Steps
 
 **Context check:** Confirm `src/modules/` exists and contains at least one subdirectory. If not, stop and tell the user: "No modules found. Run
-`templatecentral:add` (module) first, then return here."
+`protostar:add` (module) first, then return here."
 
 ### Unit Tests
 

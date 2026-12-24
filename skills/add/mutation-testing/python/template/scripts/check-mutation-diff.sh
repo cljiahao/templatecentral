@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Diff-scoped mutation gate: runs the seeded mutation tool only on the source files this change touches, and fails on any mutant a test does not kill.
-# Tools: StrykerJS (stryker.config.mjs, nextjs, nestjs, vite-react) and mutmut ([tool.mutmut] in pyproject.toml, fastapi), the two that templatecentral:add mutation-testing seeds. No other tool is run. Offline: nothing here calls a network.
+# Tools: StrykerJS (stryker.config.mjs, nextjs, nestjs, vite-react) and mutmut ([tool.mutmut] in pyproject.toml, fastapi), the two that protostar:add mutation-testing seeds. No other tool is run. Offline: nothing here calls a network.
 # Base: argument, else GATE_BASE, else origin/main, then the merge base with HEAD. Committed, staged, unstaged and untracked-but-not-ignored source files all count. Run from any folder of the repository: the gate works from the repository root and finds each app (backend/, frontend/, any folder) by its tool config.
 # Files judged: a changed file the base version of the tool config selects (Stryker mutate globs, mutmut source_paths), found by name in the diff with every attribute, textconv and rename option off, so .gitattributes lines and pathspec-like file names cannot hide it. A changed file whose name holds a character outside letters, digits and . _ / @ + = - fails, because the tool's file selection would read it as a glob.
 # The tool config is compared with the merge base: a new Stryker ! exclude, a removed mutate entry, a lower or removed thresholds.break, a new mutmut do_not_mutate entry, a removed source_paths entry, a deleted config, and a new "Stryker disable" or "pragma: no mutate" comment in a judged file each fail and name the change. The gate never passes a threshold or an exclude to the tool.
 # A survivor (Stryker Survived or NoCoverage, mutmut survived or no tests) fails and names file, line and mutator (mutmut names no mutator, so the changed source line is shown). A report that is empty, malformed, missing a judged file, or lists no judged mutant for a file that has code fails.
 # CPU cap: MUTATION_DIFF_CPU_SECONDS (default 900), applied with ulimit -t to the tool and each process it starts. A run the cap ends fails with its own message. In CI a value above the default is refused.
-# Not set up: no tool config anywhere, or the tool missing locally: one "not set up" line naming templatecentral:add mutation-testing, exit 0. In CI (CI, GITHUB_ACTIONS or TF_BUILD set) a config with the tool missing fails. Unresolved base: nothing checked locally, a failure in CI.
+# Not set up: no tool config anywhere, or the tool missing locally: one "not set up" line naming protostar:add mutation-testing, exit 0. In CI (CI, GITHUB_ACTIONS or TF_BUILD set) a config with the tool missing fails. Unresolved base: nothing checked locally, a failure in CI.
 # Exit: 0 clean, set up with nothing to judge, or not set up; 1 a survivor or a rule broken; 2 it could not run (no git, no interpreter, bad cap, unreadable input, unresolved base in CI).
 # Not caught: a developer who edits files outside git and the hooks on their own machine and never opens a PR; git commit --no-verify locally (CI still runs the gate); equivalent mutants; code the mutation tool cannot mutate; a contract-free file the tool reports no mutant for because it has none; stacks or tools the plugin does not seed; a cap that a tool dodges by running as many short processes.
 # Usage: bash scripts/check-mutation-diff.sh [base-ref]        Env: GATE_BASE, MUTATION_DIFF_CPU_SECONDS.
@@ -16,13 +16,13 @@ export LC_ALL=C
 export GIT_LITERAL_PATHSPECS=1
 
 CAP_DEFAULT=900
-ADD_HINT='run templatecentral:add mutation-testing to set it up'
+ADD_HINT='run protostar:add mutation-testing to set it up'
 
 die() {
   printf 'check-mutation-diff: %s\n' "$1" >&2
   exit 2
 }
-. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-mutation-diff: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-mutation-diff: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null || { echo "check-mutation-diff: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 failed=0

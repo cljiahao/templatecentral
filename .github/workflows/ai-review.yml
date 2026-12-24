@@ -48,7 +48,7 @@ jobs:
             3. **Convention** — SKILL.md description >150 chars, registered skill body >30 lines,
                implementation detail in a router-only skill.
             4. **Breaking changes** — scaffold file changes that alter output for existing
-               projects without a migration path in CHANGELOG or `templatecentral:migrate`.
+               projects without a migration path in CHANGELOG or `protostar:migrate`.
 
             Rules:
             - Cite file and line number for every finding.

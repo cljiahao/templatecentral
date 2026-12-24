@@ -806,7 +806,7 @@ g_marker() {
   { echo '<!-- protostar: ../x@1 -->'; sed '1d' "$D/AGENTS.md"; } >"$D/AGENTS.new"; mv "$D/AGENTS.new" "$D/AGENTS.md"
   o=$(xr "$D")
   contains "a marker stack of ../x: refused" "naming a stack" "$o"
-  if mutant "$J" $'case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no protostar (or older templateCentral) marker naming a stack on line 1: run templatecentral:migrate first" ;; esac' ':'; then
+  if mutant "$J" $'case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no protostar (or older templateCentral) marker naming a stack on line 1: run protostar:migrate first" ;; esac' ':'; then
     absent "mutant without the stack allow-list lets ../x through" "naming a stack" "$(mx "$D")"
   fi
   o=$(xr /)

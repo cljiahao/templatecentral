@@ -1,6 +1,6 @@
 <!-- ref: scaffold/fastapi/source-files.md
      loaded-by: scaffold/SKILL.md
-     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the templatecentral:scaffold skill. -->
+     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the protostar:scaffold skill. -->
 ## Template notes
 
 The files are real files in `<skill-dir>/fastapi/template/` (`AGENTS.md` in `<skill-dir>/fastapi/template-agents/`, the verify skill at `.claude/skills/api-verify/SKILL.md`, which kit Step E hashes), listed in `<skill-dir>/fastapi/template.manifest`; `tc-copy.sh` copies them, so do not re-type or modify them. Notes:
