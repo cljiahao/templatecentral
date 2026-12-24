@@ -255,6 +255,15 @@ refresh "$T/new" "$d"; check 2 "$EC" "layout differ: two different values are re
 has "which differ" "$OUT" "layout differ: the cause is named"
 check 0 "$(cmp -s "$d.before" "$d/.claude/harness.json"; echo $?)" "layout differ: the manifest is untouched"
 
+# A current manifest with nothing to write is left as it is, whatever its layout or custom values.
+d="$T/l-current"; scaffold "$T/new" "$d" nestjs
+commit_seed "$d"
+refresh "$T/new" "$d"; check 0 "$EC" "current layout fixture: settled ($(printf '%s' "$OUT" | tail -n 3))"
+awk '/^  "protostar_version": / { k = $0; sub(/,$/, "", k); print "  \"note\": \"our own fork\","; next } /^  }$/ { print "  },"; print k; next } { print }' "$d/.claude/harness.json" > "$d.hj" && cp "$d.hj" "$d/.claude/harness.json"
+git -C "$d" add -A && git -C "$d" commit -qm layout
+refresh "$T/new" "$d"; check 0 "$EC" "current layout: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 3))"
+check 0 "$(cmp -s "$d.hj" "$d/.claude/harness.json"; echo $?)" "current layout: the manifest is not rewritten"
+
 # 9 an 8.1.0 project with a recorded baseline and the old git key, refreshed with this checkout.
 d="$T/r"
 scaffold "$T/old" "$d" nestjs
