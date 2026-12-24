@@ -826,10 +826,13 @@ lines 5 "$D/.claude/hooks/a.sh"
 h=$(sha "$D/.claude/.harness-base/x")
 for p in .claude/.harness-base/x .claude/./.harness-base/x .claude//.harness-base/x; do add_row "$D" "$p" "$h"; done
 add_row "$D" .claude/hooks/a.sh "$(sha "$D/.claude/hooks/a.sh")"
+# A folder row: cat-file gives no bytes for a tree, so the hash of empty input matches it. .gitignore sorts before every folder in .claude/, so the listing of .claude/. starts with a blob.
+echo x > "$D/.claude/.gitignore"
+for p in .claude/. .claude/hooks/; do add_row "$D" "$p" "$(sha /dev/null)"; done
 commit_all "$D"
 got=$'\n'$(entries)$'\n'
 has $'\n.claude/hooks/a.sh\n' "$got" "R1g: an unlisted .claude row is accepted"
-for p in .claude/.harness-base/x .claude/./.harness-base/x .claude//.harness-base/x; do
+for p in .claude/.harness-base/x .claude/./.harness-base/x .claude//.harness-base/x .claude/. .claude/hooks/; do
   case "$got" in *$'\n'"$p"$'\n'*) n=1 ;; *) n=0 ;; esac
   check 0 "$n" "R1g: the row $p is not accepted"
 done
