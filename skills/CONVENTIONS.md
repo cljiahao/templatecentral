@@ -128,7 +128,7 @@ Only an exact-path row in `tests/golden/line-budget.txt` lets a file exceed its 
 
 ## Section 7: Naming Conventions
 
-- Registered skill: `skills/<capability>/`. Reference file: `<stack>.md` in the capability directory (`add/auth/fastapi.md`); a 3-level stack router is `<stack>.md` and its leaves sit in `<stack>/`.
+- Registered skill: `skills/<capability>/`. Reference file: `<stack>.md` in the capability directory (`add/auth/fastapi.md`); a 3-level stack router is `<stack>.md` and its leaves sit in `<stack>/`. Names from before the plugin became `protostar` are read, never written.
 - Stack names: `fastapi`, `nestjs`, `nextjs`, `vite-react`. Variants: lowercase with hyphens (`sqlalchemy`, `drizzle`).
 - A subdirectory shared by two stacks prefixes the stack: `nestjs-drizzle.md`, `nextjs-drizzle.md`.
 - No `index.md` (checked by `/tc-audit`, not by the lint).

@@ -32,7 +32,7 @@ It also seeds a **guard harness** into the project: hooks, git hooks and CI gate
 
 ```bash
 claude plugin marketplace add cljiahao/templatecentral
-claude plugin install templatecentral
+claude plugin install protostar
 ```
 
 Then ask Claude:
@@ -43,7 +43,18 @@ Scaffold a new Next.js project at ~/projects/my-app
 
 Claude generates every file, installs dependencies, runs the verification gates and writes `AGENTS.md`. No stack in mind? Say *"scaffold me a new app"*. Claude asks a couple of use-case questions and recommends one of the four.
 
-Update later with `claude plugin update templatecentral`. This updates the plugin only. In a project it already seeded, ask Claude to run `protostar:migrate` to refresh the harness, then merge any `.templatecentral-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)).
+Update later with `claude plugin update protostar`. This updates the plugin only. In a project it already seeded, ask Claude to run `protostar:migrate` to refresh the harness, then merge any `.templatecentral-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)).
+
+<!-- BEGIN:rename-upgrade-steps -->
+**Installed it as `templatecentral`?** The plugin is now `protostar`, and its skills are `protostar:<skill>`.
+
+1. Run `claude plugin marketplace update templatecentral`.
+2. Start a new session, or run `/reload-plugins`. `claude plugin list` shows `protostar@templatecentral`.
+3. For a project or local scope install only, if the plugin is not listed: run `claude plugin install protostar@templatecentral --scope project` (or `--scope local`).
+4. In each project it already scaffolded, run `protostar:migrate` to refresh the harness text.
+
+Managed settings are not rewritten, so an admin edits them.
+<!-- END:rename-upgrade-steps -->
 
 > **Already have a project?** Ask Claude to run `protostar:migrate`. It adopts the harness, reuses pipelines that already run a check, and keeps your own rules in `.claude/hooks/local/`. A human then reviews and re-blesses the harness hashes; agents never regenerate them.
 

@@ -241,6 +241,54 @@ check_no_ghost_agent_names() {
     "No ghost agent/skill names"
 }
 
+check_no_old_skill_prefix() {
+  # A skill named with the old plugin prefix does not resolve. The whole repository is read, not only
+  # SKILLS_DIR, because docs, issue templates and scripts name skills too. Allowed, and nothing else:
+  # CHANGELOG.md, tests/fixtures/, superseded-*.txt, the README upgrade block, and the hook shim
+  # marker, which installed clones still carry. TIMELESS.
+  header "Old skill prefix"
+  local root old=templatecentral top hits rc=0 mode=--no-index
+  if ! root=$(cd "$SKILLS_DIR/.." 2>/dev/null && pwd -P); then
+    fail "Old skill prefix: cannot resolve the repository root above $SKILLS_DIR"
+    return
+  fi
+  # A git hook exports GIT_DIR, which would point these calls at the wrong repository.
+  top=$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" rev-parse --show-toplevel 2>/dev/null || true)
+  # In a checkout only tracked files are read; a plain directory has no index to go by.
+  [[ "$top" != "$root" ]] || mode=
+  hits=$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" grep ${mode:+"$mode"} -nI -F -e "$old:" -- . \
+    ':(exclude)CHANGELOG.md' ':(exclude)tests/fixtures' ':(exclude,glob)**/superseded-*.txt') || rc=$?
+  if ((rc > 1)); then
+    fail "Old skill prefix: git grep failed with status $rc, so the repository was not checked"
+    return
+  fi
+  hits=$(printf '%s\n' "$hits" | OLD="$old" ROOT="$root" awk '
+    BEGIN {
+      old = ENVIRON["OLD"]; marker = old ": lefthook"
+      readme = ENVIRON["ROOT"] "/README.md"
+      while ((getline line < readme) > 0) {
+        n++
+        if (line == "<!-- BEGIN:rename-upgrade-steps -->") { begins++; from = n }
+        if (line == "<!-- END:rename-upgrade-steps -->") { ends++; to = n }
+      }
+      if (begins || ends)
+        if (begins != 1 || ends != 1 || to < from) {
+          print "README.md: the rename-upgrade-steps markers must appear once each, BEGIN first"
+          from = 0; to = 0
+        }
+    }
+    $0 != "" {
+      split($0, part, ":")
+      if (part[1] == "README.md" && from && part[2] + 0 > from && part[2] + 0 < to) next
+      text = substr($0, length(part[1]) + length(part[2]) + 3)
+      while ((i = index(text, marker)) > 0) text = substr(text, 1, i - 1) substr(text, i + length(marker))
+      if (index(text, old ":")) print
+    }')
+  report "$hits" \
+    "Old skill prefix found — name the skill protostar:<skill>" \
+    "No old skill prefix outside the allowed paths"
+}
+
 check_skillmd_description_length() {
   # SKILL.md description: lines longer than 150 chars are truncated in the Claude Code skill picker,
   # causing the skill's purpose to be invisible to the user. Registered SKILL.md (has name:) only —
@@ -1094,7 +1142,7 @@ check_no_absolute_plugin_path() {
   # populated for CC !-injection, not the agent-run cat blocks used here). See CONVENTIONS.md §1.
   # TIMELESS: skills must be portable across Agent-Skills tools; the install path is never hardcoded.
   header "No absolute plugin-path or \${CLAUDE_SKILL_DIR} references"
-  report "$(scan -E 'plugins/marketplaces/templatecentral|CLAUDE_SKILL_DIR' 'CONVENTIONS.md')" \
+  report "$(scan -E 'plugins/marketplaces/(protostar|templatecentral)|CLAUDE_SKILL_DIR' 'CONVENTIONS.md')" \
     "Use the <skill-dir> placeholder (CONVENTIONS.md §1), not an absolute plugin path or \${CLAUDE_SKILL_DIR}." \
     "No absolute plugin-path / \${CLAUDE_SKILL_DIR} references (all use <skill-dir>)"
 }
@@ -2758,6 +2806,7 @@ check_no_cve_identifiers
 check_no_jurisdiction_specific
 check_no_hardcoded_secrets
 check_no_ghost_agent_names
+check_no_old_skill_prefix
 check_no_comment_narration
 check_owasp_llm_sections_complete
 check_skillmd_description_length

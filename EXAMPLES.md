@@ -4,7 +4,7 @@ Practical walkthroughs for each scaffold. All assume templateCentral is installe
 
 ```
 claude plugin marketplace add cljiahao/templatecentral
-claude plugin install templatecentral
+claude plugin install protostar
 ```
 
 Every scaffold also ships `AGENTS.md` + `CLAUDE.md`, the `.agents → .claude` symlink, and the AI harness hook kit (see README → What You Get), so the per-stack lists below omit them.
