@@ -806,6 +806,41 @@ lines 900 "$D/docs/.harness-base/x"
 commit_all "$D"
 cs; check 1 "$EC" "R1f: a .harness-base folder outside .claude/ is counted ($OUT)"
 
+# R1g the accepted rows, read from adoption_manifest_entries itself: an unaccepted row and an accepted one can leave the same change size.
+# entries: the paths the function accepts in $D. FAKE_SHA stands in for every blob hash, the only way harness.json can match a row that it holds itself.
+entries() {
+  (
+    . "$SEED/lib.sh" || exit 2
+    if [ -n "${FAKE_SHA:-}" ]; then shasum() { cat > /dev/null; printf '%s  -\n' "$FAKE_SHA"; }; fi
+    adoption_manifest_entries "$D" | cut -d' ' -f2
+  )
+}
+adopt r1g
+add_root "$D" "${ROOTS[@]}"
+mkdir -p "$D/.claude/hooks" "$D/.claude/.harness-base/.claude/.harness-base"
+lines 900 "$D/.claude/.harness-base/x"
+cp "$D/.claude/.harness-base/x" "$D/.claude/.harness-base/.claude/.harness-base/x"
+lines 5 "$D/.claude/hooks/a.sh"
+h=$(sha "$D/.claude/.harness-base/x")
+for p in .claude/.harness-base/x .claude/./.harness-base/x .claude//.harness-base/x; do add_row "$D" "$p" "$h"; done
+add_row "$D" .claude/hooks/a.sh "$(sha "$D/.claude/hooks/a.sh")"
+commit_all "$D"
+got=$'\n'$(entries)$'\n'
+has $'\n.claude/hooks/a.sh\n' "$got" "R1g: an unlisted .claude row is accepted"
+for p in .claude/.harness-base/x .claude/./.harness-base/x .claude//.harness-base/x; do
+  case "$got" in *$'\n'"$p"$'\n'*) n=1 ;; *) n=0 ;; esac
+  check 0 "$n" "R1g: the row $p is not accepted"
+done
+FAKE_SHA=$(printf '%064d' 0)
+add_row "$D" .claude/harness.json "$FAKE_SHA"
+add_row "$D" .claude/hooks/a.sh "$FAKE_SHA"
+commit_all "$D"
+got=$'\n'$(entries)$'\n'
+unset FAKE_SHA
+has $'\n.claude/hooks/a.sh\n' "$got" "R1g: the stand-in hash reaches the accept step"
+case "$got" in *$'\n.claude/harness.json\n'*) n=1 ;; *) n=0 ;; esac
+check 0 "$n" "R1g: a harness.json row is not accepted"
+
 # R2c the legitimate manifest of an adoption with the root files still passes.
 adopt r2c
 add_root "$D" "${ROOTS[@]}"
