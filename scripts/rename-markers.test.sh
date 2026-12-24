@@ -199,9 +199,15 @@ refresh "$d"; check 0 "$EC" "probe g: a second refresh succeeds ($(printf '%s' "
 trim "$d"; check 0 "$EC" "probe g: a second trim succeeds ($OUT)"
 check "" "$(git -C "$d" status --porcelain)" "probe g: a second run on the same version changes nothing"
 # ---- k: the owner's document: only known lines under the old plugin name change ----
+cp -R "$T/new" "$T/new1"
 cp -R "$T/new" "$T/new2"
 C=docs/CONSTITUTION.md
 export WAS=templatecentral
+WASP=templateCentral
+TPL1="$T/new1/skills/scaffold/shared/template-late/$C"
+# The "one" case has one old line only, whichever spelling the prose of the real template has.
+sed "s/Protostar skills, or any other guidance/$WASP skills, or any other guidance/" "$TPL1" > "$T/tpl1" && cp "$T/tpl1" "$TPL1"
+check 1 "$(grep -c "$WASP skills, or any other guidance" "$TPL1")" "probe k fixture: the one-line template holds the old prose"
 TPL2="$T/new2/skills/scaffold/shared/template-late/$C"
 # A later release renames the prose too: stand in for it, so both old spellings are exercised.
 sed 's/templateCentral skills, or any other guidance/Protostar skills, or any other guidance/' "$TPL2" > "$T/tpl2" && cp "$T/tpl2" "$TPL2"
@@ -217,7 +223,7 @@ project() {
 only_known() { BOTH="${3:-}" perl -pe 's/$ENV{WAS}:add auth`\) before the first/protostar:add auth`) before the first/; s/templateCentral skills, or any other guidance/Protostar skills, or any other guidance/ if $ENV{BOTH}' "$1" > "$2"; }
 for v in one both crlf; do
   project "k-$v"
-  G=$GEN; [ "$v" = one ] || G="$T/new2/skills/migrate/general"
+  G="$T/new2/skills/migrate/general"; [ "$v" != one ] || G="$T/new1/skills/migrate/general"
   if [ "$v" = crlf ]; then perl -pi -e 's/\n/\r\n/' "$d/$C"; perl -0pi -e 's/\r\n\z//' "$d/$C"; fi
   chmod 600 "$d/$C"
   commit_work "$d" owner
@@ -239,6 +245,24 @@ commit_work "$d" owner; cp "$d/$C" "$d.want"
 refresh "$d"; check 1 "$EC" "probe k edited: the refresh stays partial"
 check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k edited: the document is untouched"
 check 1 "$([ -f "$d/$C.protostar-new" ] && echo 1 || echo 0)" "probe k edited: the new version waits beside it"
+
+# The owner edits the document between the plan and the write: nothing is rewritten.
+project k-race
+commit_work "$d" owner; cp "$d/$C" "$d.want"; printf '# race\n' >> "$d.want"
+mkdir -p "$T/gitbin"
+REALGIT=$(command -v git)
+cat > "$T/gitbin/git" << EOF
+#!/usr/bin/env bash
+out=\$("$REALGIT" "\$@"); rc=\$?
+printf '%s\n' "\$out"
+case " \$* " in *" status "*) if [ ! -e "$T/raced" ]; then printf '# race\n' >> "$d/$C"; : > "$T/raced"; fi ;; esac
+exit \$rc
+EOF
+chmod +x "$T/gitbin/git"
+OUT=$(PATH="$T/gitbin:$RP" bash "$GEN/harness-refresh.sh" "$d" --apply 2>&1); EC=$?
+check 1 "$EC" "probe k race: the refresh stays partial"
+has "changed  $C since the plan; treated as MODIFIED" "$OUT" "probe k race: the change is reported"
+check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k race: the owner's text is kept"
 
 # A newer version under the old name keeps its number.
 d="$T/floor"; cp -R "$T/base" "$d"
