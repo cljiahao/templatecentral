@@ -12,6 +12,11 @@ _here=${BASH_SOURCE[0]%/*}
 # shellcheck source=lib.sh
 . "$_here/lib.sh"
 # One base for every gate: the git config key, else origin/HEAD, origin/main, origin/master. A key that names no usable base stops the push; no base at all falls to the commit that first added .claude/harness.json.
+# An edited, older lib.sh has no base_key: its 127 would read as "no key set" and drop a configured base. A rewritten base_key is not caught.
+if ! declare -F base_key > /dev/null && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
+  echo "check-harness-base: scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) would be ignored: take the current scripts/lib.sh (templatecentral:migrate)" >&2
+  exit 2
+fi
 ref=
 if base_key > /dev/null; then
   ref=$(resolve_base) || { echo "check-harness-base: git config protostar.base names no usable base (see the message above): fix or unset it" >&2; exit 2; }

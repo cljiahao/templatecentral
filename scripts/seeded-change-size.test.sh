@@ -889,6 +889,22 @@ for bad in HEAD~1 refs/heads/main main origin/nope refs/tags/v1 -x 'origin/devel
 done
 (cd "$D" && git config --local --unset templatecentral.base)
 
+# An edited, older lib.sh has no base_key: a configured base key stops the gate, and with no key nothing changes.
+for key in protostar templatecentral; do
+  adopt "oldlib-$key" 3 100
+  lines 10 "$D/src-app.txt"
+  commit_all
+  (cd "$D" && git update-ref refs/remotes/origin/main main && git update-ref refs/remotes/origin/develop main && echo 'unset -f base_key' >> scripts/lib.sh && git config --local "$key.base" origin/develop)
+  gate
+  check 2 "$EC" "old lib.sh with $key.base set stops ($OUT)"
+  has "has no base_key" "$OUT" "old lib.sh with $key.base: the message names the cause"
+  has "take the current scripts/lib.sh" "$OUT" "old lib.sh with $key.base: the message names the fix"
+  (cd "$D" && git config --local --unset "$key.base" && git checkout -q -- scripts/lib.sh && echo 'unset -f base_key' >> scripts/lib.sh)
+  gate
+  hasnt_msg "has no base_key" "$OUT" "old lib.sh with no key: no stop from this check"
+  has "ok (11 lines in 2 files" "$OUT" "old lib.sh with no key: the result is the usual one"
+done
+
 # Push-base probes. The gate never diffs against a bare 'main': with no key it takes origin/HEAD, then origin/main, then origin/master, and with none it fails closed.
 # (a) a repository with only a develop branch and a remote default branch develop (no origin/main, no local main ref the gate may use): the base is origin/develop.
 adopt pb1 3 100

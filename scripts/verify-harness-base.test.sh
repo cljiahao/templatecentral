@@ -99,6 +99,33 @@ check 0 "$EC" "probe 2a: a base that holds the pristine harness passes"
 OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/check-harness-base.sh 2>&1); EC=$?
 check 2 "$EC" "probe 2a: a key that names no usable base stops the push ($OUT)"
 
+# An edited, older lib.sh has no base_key: a configured base key stops the pre-push harness check, and with no key nothing changes.
+for key in protostar templatecentral; do
+  seed "p2o-$key"; base_here
+  cp "$TPL/scripts/check-harness-base.sh" "$D/scripts/"
+  echo 'unset -f base_key' >> "$D/scripts/lib.sh"
+  write_manifest "$D" 8.0.0 "${HASHED[@]}"
+  commit_all "$D"
+  (cd "$D" && git update-ref refs/remotes/origin/main HEAD)
+  OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/check-harness-base.sh 2>&1); EC=$?
+  check 0 "$EC" "old lib.sh with no key passes as before ($OUT)"
+  (cd "$D" && git config --local "$key.base" origin/main)
+  OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/check-harness-base.sh 2>&1); EC=$?
+  check 2 "$EC" "old lib.sh with $key.base set stops ($OUT)"
+  has "has no base_key" "$OUT" "old lib.sh with $key.base: the message names the cause"
+done
+
+# Two git keys that name different bases: --base auto names both, and the exit code stays.
+seed p2k; base_here
+(cd "$D" && git config --local protostar.base origin/main && git config --local templatecentral.base origin/develop)
+run_base; check 2 "$EC" "auto with two different keys exits 2 ($OUT)"
+has "protostar.base" "$OUT" "auto with two different keys names the new key"
+has "templatecentral.base" "$OUT" "auto with two different keys names the older key"
+lacks_base=$OUT
+case "$lacks_base" in *"no base branch found"*) FAIL=$((FAIL + 1)); echo "FAIL: auto with two different keys still reports a missing base" ;; *) PASS=$((PASS + 1)) ;; esac
+(cd "$D" && git config --local templatecentral.base origin/main)
+run_base; check 0 "$EC" "auto with two equal keys passes as before ($OUT)"
+
 # 2b lefthook.yml removed. This probe calls verify-harness.sh --base directly, which refuses the deletion. In a real push lefthook never runs the check once lefthook.yml is gone, so CI is the catch.
 seed p2b; base_here
 (cd "$D" && git rm -q lefthook.yml)

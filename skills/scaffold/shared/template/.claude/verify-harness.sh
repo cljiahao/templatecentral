@@ -29,10 +29,14 @@ if [ "${1:-}" = --base ]; then
   hb_mb=""
   if [ "$hb_arg" = auto ]; then
     [ -f scripts/lib.sh ] || hb_die "scripts/lib.sh is missing, so the base branch cannot be found"
-    hb_ref=$( set +eu; . scripts/lib.sh 2>/dev/null && resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2>/dev/null ) || hb_ref=""
+    hb_ref=$( set +eu; . scripts/lib.sh 2>/dev/null && resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2>"$hb_tmp/why" ) || hb_ref=""
     if [ -z "$hb_ref" ]; then
+      # resolve_base says why only for a git key it cannot use; that cause is shown instead of a guess about a missing branch.
+      hb_why=$(cat "$hb_tmp/why" 2>/dev/null) || hb_why=""
       hb_fp=0
       ( set +eu; . scripts/lib.sh 2>/dev/null; first_push ) >/dev/null 2>&1 || hb_fp=$?
+      [ "$hb_fp" -eq 0 ] || [ -z "$hb_why" ] || hb_die "$hb_why"
+      [ -z "$hb_why" ] || printf 'verify-harness --base: %s\n' "$hb_why" >&2
       [ "$hb_fp" -eq 0 ] || hb_die "no base branch found, and this is not a genuine first push (a remote-tracking ref, upstream, shallow clone or CI run means a base should exist). Fix: fetch it (git fetch origin), or create main on the remote from the branch already pushed, then push again."
       hb_mb=$(git log --diff-filter=A --format=%H --reverse -- .claude/harness.json 2>/dev/null) || hb_mb=""
       hb_mb=${hb_mb%%$'\n'*}

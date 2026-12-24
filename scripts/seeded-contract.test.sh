@@ -101,6 +101,22 @@ EC=$?
 check 2 "$EC" "a templatecentral.base that does not exist exits 2, no fall back to origin/main ($OUT)"
 has "templatecentral.base" "$OUT" "the failure names the key"
 
+# An edited, older lib.sh has no base_key: a configured base key stops the gate, and with no key nothing changes.
+for key in protostar templatecentral; do
+  new_app "oldlib-$key" fastapi
+  cp "$(dirname "$GATE")/lib.sh" "$D/scripts/lib.sh"
+  cp "$GATE" "$D/scripts/check-contract.sh"
+  echo 'unset -f base_key' >> "$D/scripts/lib.sh"
+  git -C "$D" update-ref refs/remotes/origin/main main
+  nobase() { OUT=$(cd "$D" && env -u CI -u GITHUB_ACTIONS -u TF_BUILD -u GATE_BASE STUB_OUT="$FIX/openapi.json" bash scripts/check-contract.sh 2>&1); EC=$?; }
+  nobase
+  check 0 "$EC" "old lib.sh with no key passes as before ($OUT)"
+  git -C "$D" config "$key.base" origin/main
+  nobase
+  check 2 "$EC" "old lib.sh with $key.base set stops ($OUT)"
+  has "has no base_key" "$OUT" "old lib.sh with $key.base: the message names the cause"
+done
+
 # --- the seeded mirror in .claude/.harness-base is not an app
 for stack in fastapi nestjs; do
   new_app "mirror-$stack" "$stack"

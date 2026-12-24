@@ -53,6 +53,10 @@ done
 git rev-parse --git-dir > /dev/null 2>&1 || die "not a git repository"
 if [ -z "$base_given" ]; then
   # The git config key wins inside resolve_base; a key that names no usable ref prints its own message there.
+  # An edited, older lib.sh has no base_key: its 127 would read as "no key set" and drop a configured base. A rewritten base_key is not caught.
+  if ! declare -F base_key > /dev/null && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
+    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) would be ignored: take the current scripts/lib.sh (templatecentral:migrate)"
+  fi
   if base_key > /dev/null; then
     base=$(resolve_base) || die "git config protostar.base names no usable base (see the message above): fix or unset it"
   else
