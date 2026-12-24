@@ -263,6 +263,35 @@ OUT=$(PATH="$T/gitbin:$RP" bash "$GEN/harness-refresh.sh" "$d" --apply 2>&1); EC
 check 1 "$EC" "probe k race: the refresh stays partial"
 has "changed  $C since the plan; treated as MODIFIED" "$OUT" "probe k race: the change is reported"
 check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k race: the owner's text is kept"
+check 0 "$(cmp -s "$d/$C.protostar-new" "$T/new/skills/scaffold/shared/template-late/$C"; echo $?)" "probe k race: the waiting file is the new template"
+
+# A NUL byte cuts a line in some awk builds, so such a document is never rewritten.
+project k-nul
+printf 'Owner\000note\n' >> "$d/$C"
+commit_work "$d" owner; cp "$d/$C" "$d.want"
+refresh "$d"; check 1 "$EC" "probe k nul: the refresh stays partial"
+check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k nul: the document is untouched"
+
+# A waiting file left beside a file that is at its template is named as obsolete and kept.
+for sfx in protostar-new templatecentral-new; do
+  project "k-old-$sfx"
+  printf 'older\n' > "$d/$C.$sfx"
+  commit_work "$d" owner
+  refresh "$d"; check 0 "$EC" "probe k $sfx: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
+  has "$C.$sfx is obsolete" "$OUT" "probe k $sfx: the old waiting file is named"
+  check older "$(cat "$d/$C.$sfx")" "probe k $sfx: it is not deleted"
+done
+
+# ---- l: line 1 of AGENTS.md ----
+d="$T/l-crlf"; cp -R "$T/base" "$d"
+perl -pi -e 's/\n/\r\n/' "$d/AGENTS.md"
+commit_work "$d" crlf
+refresh "$d"; check 0 "$EC" "probe l crlf: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
+check $'<!-- protostar: nestjs@6.0.0 -->\r' "$(head -n 1 "$d/AGENTS.md")" "probe l crlf: line 1 keeps its CR"
+d="$T/l-words"; cp -R "$T/base" "$d"
+sed '1s/@6\.0\.0 -->/@6.0.0 our fork -->/' "$d/AGENTS.md" > "$d.agents" && cp "$d.agents" "$d/AGENTS.md"
+commit_work "$d" words
+refresh "$d"; check '<!-- templateCentral: nestjs@6.0.0 our fork -->' "$(head -n 1 "$d/AGENTS.md")" "probe l words: a line with words after the version is left alone"
 
 # A newer version under the old name keeps its number.
 d="$T/floor"; cp -R "$T/base" "$d"

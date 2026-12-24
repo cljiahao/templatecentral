@@ -280,6 +280,7 @@ fill_placeholders() {
 # Status 0: every line matched as it is. Status 3: some matched in the old spelling, and out (when given) is the project's own file with only those lines as the template has them; CR line ends and a missing final newline are kept.
 filled_only() {
   local nl=1
+  [ "$(LC_ALL=C tr -d '\000' <"$2" | wc -c)" -eq "$(wc -c <"$2")" ] || return 1
   [ -z "$(tail -c 1 "$2")" ] || nl=0
   # was: the plugin's earlier name, read from the owner's file and never written.
   LC_ALL=C awk -v was=templatecentral -v nl="$nl" -v out="${3:-}" '
@@ -439,7 +440,8 @@ pipeline_wired() {
     d=${f%/*}
     hit=$(B=$b OWN=$([ "$d" != "$P" ] && [ -f "$d/azure-pipelines/$b" ] && echo 1) awk '
       { line = $0; sub(/\r$/, "", line); if (line ~ /^[[:space:]]*#/) next; sub(/[[:space:]]#.*/, "", line) }
-      !index(line, ENVIRON["B"]) { next }
+      # The name counts only where no other file name runs into it.
+      !(match(line, "(^|[^A-Za-z0-9_.-])" ENVIRON["B"])) { next }
       # A sibling project that names its own copy, relative to its own pipeline, does not use this one.
       ENVIRON["OWN"] == "1" { v = line; sub(/^.*template["\047]?[[:space:]]*:/, "", v); gsub(/["\047[:space:]]/, "", v); if (v == "azure-pipelines/" ENVIRON["B"]) next }
       { sub(/^[[:space:]]+/, "", line); print "line " NR " (" line ")"; exit }
@@ -570,6 +572,13 @@ if [ "$APPLY" -eq 1 ]; then MODE_TXT=apply; else MODE_TXT='dry run, nothing is c
 echo "stack $STACK, ci $CI, route ${ROUTE:-unknown}, git tree $TREE, $MODE_TXT"
 awk -F "$TAB" '{ printf "%-9s %s%s\n", $1, $2, ($5 != "" ? "  (" $5 ")" : "") }' "$RES"
 echo "summary: $N_SAME same, $N_REP to replace, $N_ADD to add, $N_MOD modified (need you), $N_GONE no longer seeded (report only)"
+# A file at its template, or about to be, needs no waiting new version: it is named, never deleted.
+while IFS="$TAB" read -r cls path _; do
+  case "$cls" in SAME | REPLACE) ;; *) continue ;; esac
+  for ksuf in "$NEWSUF" "$OLDSUF"; do
+    if [ -f "$P/$path$ksuf" ]; then echo "note: $path$ksuf is obsolete: $path needs nothing from it; delete it"; fi
+  done
+done <"$RES"
 if [ "$N_STALE$N_SHADOW" != 00 ]; then echo "superseded files: $N_STALE to remove, $N_SHADOW kept (need you)"; fi
 # N_KEPT: files that wait for the owner but have no new-version sidecar (kept superseded files); N_MOD - N_KEPT wait for a merge.
 N_KEPT=$N_SHADOW
@@ -584,6 +593,7 @@ HJ_NEW=0
 HJ_OLD=0
 HJ_PARTIAL=0
 if [ -f "$HJ" ] && [ ! -L "$HJ" ]; then
+  # Flattened because any JSON layout is read here, one line included. A nested version key is read too; manifest_prepare refuses a nested value before any write.
   hj_flat=$(tr -d '\r\n' <"$HJ") || die "cannot read .claude/harness.json"
   HJ_NEW=$(manifest_key_count "$hj_flat" protostar_version)
   HJ_OLD=$(manifest_key_count "$hj_flat" templatecentral_version)
@@ -700,7 +710,9 @@ hj_oneline() {
   [ -n "$paths" ] || return 1
   want=$(grep -o '"path":' "$HJ" | wc -l) || true
   have_n=$(printf '%s\n' "$paths" | wc -l)
-  [ "$((want))" -eq "$((have_n))" ]
+  [ "$((want))" -eq "$((have_n))" ] || return 1
+  # The version keys are edited by line, so each is one whole line above seeded_files; any other place or spacing is another layout and is rewritten.
+  awk '/"seeded_files"/ { s = 1 } /"(protostar|templatecentral)_version"/ && (s || $0 !~ /^  "(protostar|templatecentral)_version": "[^"]*",?\r?$/) { bad = 1 } END { exit bad }' "$HJ"
 }
 # manifest_prepare <out>: reads .claude/harness.json in any valid JSON layout (node, else python3) and writes the same content in the one-line shape to <out>, a temp file outside the project.
 # Allow-list: top-level string or boolean keys with plain names and plain values, and a seeded_files object whose entries are exactly {origin_hash, path} with key equal to path, a 64-hex hash and a plain relative path.
@@ -1036,7 +1048,12 @@ while IFS="$TAB" read -r cls path srcf mode note; do
       fi
       if [ "$cls" = REPLACE ] && ! still_proven "$path" "$note"; then
         echo "changed  $path since the plan; treated as MODIFIED"
-        N_MOD=$((N_MOD + 1)); write_sidecar "$path" "$srcf" "$mode"; continue
+        N_MOD=$((N_MOD + 1))
+        # This rewrite's source is the owner's text as it was at plan time, so the new version to offer is the template.
+        case "$note" in *"under the old plugin name"*)
+          srcf=$(awk -F "$TAB" -v p="$path" '$1 == p { print $2; exit }' "$RESD/tplmap"); mode=644 ;;
+        esac
+        write_sidecar "$path" "$srcf" "$mode"; continue
       fi
       if write_file "$srcf" "$P/$path" "$mode"; then echo "wrote    $path"; echo "$path" >>"$WROTE"; WLIST="$WLIST $path"
       else echo "FAILED   $path"; FAILED=1; NWLIST="$NWLIST $path"; fi ;;
@@ -1312,12 +1329,15 @@ if [ "$STATE" = complete ] && [ -f "$P/AGENTS.md" ] && [ ! -L "$P/AGENTS.md" ]; 
   omark="<!-- templateCentral: $STACK@"
   tline=$(head -n 1 "$atpl" 2>/dev/null | tr -d '\r')
   aline=$(head -n 1 "$P/AGENTS.md" | tr -d '\r')
+  acr=''; case "$(head -n 1 "$P/AGENTS.md")" in *$'\r') acr=$'\r' ;; esac
   case "$tline" in "$amark"[0-9]*" -->") tver=${tline#"$amark"}; tver=${tver%" -->"} ;; *) tver= ;; esac
   case "$aline" in
     "$amark"[0-9]*" -->") aver=${aline#"$amark"}; aver=${aver%" -->"} ;;
     "$omark"[0-9]*" -->") aver=${aline#"$omark"}; aver=${aver%" -->"} ;;
     *) aver= ;;
   esac
+  case "$tver" in *[!0-9.]*) tver= ;; esac
+  case "$aver" in *[!0-9.]*) aver= ;; esac
   top=; mline=
   if [ -n "$tver" ] && [ -n "$aver" ]; then
     top=$(printf '%s\n%s\n' "$aver" "$tver" | sort -t. -k1,1n -k2,2n -k3,3n | awk 'END { print }')
@@ -1325,7 +1345,7 @@ if [ "$STATE" = complete ] && [ -f "$P/AGENTS.md" ] && [ ! -L "$P/AGENTS.md" ]; 
   fi
   if [ -n "$mline" ] && [ "$aline" != "$mline" ]; then
     atmp=$(mktemp "$P/.tc-refresh.XXXXXX") || die "cannot create a temp file next to AGENTS.md"
-    if { printf '%s\n' "$mline"; tail -n +2 "$P/AGENTS.md"; } >"$atmp" && chmod "$(mode_of "$P/AGENTS.md")" "$atmp" && mv -f -- "$atmp" "$P/AGENTS.md"; then echo "wrote    AGENTS.md (line-1 schema marker $aline -> $mline)"; WLIST="$WLIST AGENTS.md"
+    if { printf '%s%s\n' "$mline" "$acr"; tail -n +2 "$P/AGENTS.md"; } >"$atmp" && chmod "$(mode_of "$P/AGENTS.md")" "$atmp" && mv -f -- "$atmp" "$P/AGENTS.md"; then echo "wrote    AGENTS.md (line-1 schema marker $aline -> $mline)"; WLIST="$WLIST AGENTS.md"
     else rm -f -- "$atmp"; echo "FAILED   AGENTS.md line-1 marker"; FAILED=1; NWLIST="$NWLIST AGENTS.md(marker)"; fi
   fi
 fi
