@@ -396,6 +396,8 @@ while IFS= read -r b; do
   blob "$mb" "$b" > "$wd/bl.base"; blob HEAD "$b" > "$wd/bl.head"
   cmp -s "$wd/bl.base" "$wd/bl.head" && continue
   case "$b" in *.claude/gate-baseline.txt) ;; *) finding UNREADABLE "$b" "a baseline file under a case-variant name changed and the exact-name helper cannot judge it (fail closed)"; continue ;; esac
+  # The one repair let through without a growth check: HEAD is the merge-base file with its carriage returns removed, byte for byte, so no row differs. The helper cannot read a base with carriage returns.
+  tr -d '\r' < "$wd/bl.base" | cmp -s - "$wd/bl.head" && continue
   if ! gr -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/base.paths" || ! gr -Fxq -- "${pre}scripts/lib.sh" "$wd/base.paths"; then
     finding UNREADABLE "$b" "the merge base has no ${pre}scripts/gate-baseline.sh and lib.sh to judge growth with (fail closed)"; continue
   fi
