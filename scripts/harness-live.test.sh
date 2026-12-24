@@ -1182,7 +1182,7 @@ contains "first apply: unregistered hook without a sidecar is a FAIL" "FAIL hook
 contains "first apply: verify-harness without a sidecar is a FAIL" "FAIL verify-harness.sh" "$out"
 contains "no sidecar: the next step is regen" "no merge is waiting" "$out"
 contains "no sidecar: regen command named" "bash .claude/regen-harness.sh" "$out"
-check "no sidecar: no merge advice" 0 "$(printf '%s\n' "$out" | grep -c 'FAIL verify-harness.sh.*merge every .templatecentral-new')"
+check "no sidecar: no merge advice" 0 "$(printf '%s\n' "$out" | grep -c 'FAIL verify-harness.sh.*merge every .protostar-new')"
 # disableAllHooks, a non-executable hook, a no-op guard: never downgraded, sidecar or not
 seed "$T/fa6"; python3 - "$T/fa6/.claude/settings.json" <<'PY'
 import json, sys
