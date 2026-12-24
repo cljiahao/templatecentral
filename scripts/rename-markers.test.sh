@@ -233,7 +233,7 @@ for v in one both crlf; do
   has "lines under the old plugin name" "$(printf '%s' "$OUT" | grep -F "$C")" "probe k $v: the plan line names the reason"
   GEN=$G refresh "$d"; check 0 "$EC" "probe k $v: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
   check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k $v: only the known lines changed"
-  check 600 "$(stat -f %Lp "$d/$C" 2> /dev/null || stat -c %a "$d/$C")" "probe k $v: the file mode is kept"
+  check 600 "$(stat -c %a "$d/$C" 2> /dev/null || stat -f %Lp "$d/$C")" "probe k $v: the file mode is kept"
   commit_work "$d" refresh
   GEN=$G refresh "$d"; check 0 "$EC" "probe k $v: a second refresh succeeds"
   check "" "$(git -C "$d" status --porcelain)" "probe k $v: a second refresh changes nothing"
