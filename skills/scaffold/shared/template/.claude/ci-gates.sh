@@ -663,7 +663,7 @@ JS
     pr_only
     gate_script scripts/check-workarounds.sh
     wa_rc=0; bash scripts/check-workarounds.sh "$bref" || wa_rc=$?
-    [ "$wa_rc" -eq 0 ] || fail_rc "$wa_rc" "the workaround check could not run (message above). Fix: fetch the base branch or set git config templatecentral.base to an existing origin/<branch>, then rerun." "this change silences a tool or removes covering tests (output above). Fix the cause; there is no waiver."
+    [ "$wa_rc" -eq 0 ] || fail_rc "$wa_rc" "the workaround check could not run (message above). Fix: fetch the base branch or set git config protostar.base to an existing origin/<branch>, then rerun." "this change silences a tool or removes covering tests (output above). Fix the cause; there is no waiver."
     ;;
   diffcover)
     # The one place changed-line coverage is decided: CI, pre-push (check-shared-gates.sh coverage) and a local run all call this with the base branch, so they share the diff-cover pin, the floor, the report and the message. diff-cover exits 0 when the diff has no covered lines, so that is turned into a failure whenever measured source changed. Deleted files, files the coverage config leaves out, and files whose added lines are all blank or comment-only have no lines to cover and are skipped.

@@ -24,7 +24,7 @@ A normal PR adds at least one fragment. It may also edit or delete fragments tha
 
 A maintenance PR adds no fragment, edits or deletes at least one existing fragment, and changes no path outside `changelog.d/` (no `CHANGELOG.md`, no version file, no script). Use it to reword or drop fragments before a release. The release PR still deletes every fragment.
 
-A normal PR may edit `.claude-plugin/plugin.json` and `.claude/harness.json` but may not change the `version` or `templatecentral_version` value; that happens only in the release PR. It may not delete either file or change its type either, and each copy (merge base and head) must have exactly one version line, on a line of its own: minified JSON and a repeated key fail.
+A normal PR may edit `.claude-plugin/plugin.json` and `.claude/harness.json` but may not change the `version` or `protostar_version` value; that happens only in the release PR. It may not delete either file or change its type either, and each copy (merge base and head) must have exactly one version line, on a line of its own: minified JSON and a repeated key fail.
 
 `## [Unreleased]` in `CHANGELOG.md` stays empty. Put every entry in a fragment, never under that heading: `scripts/changelog-check.sh` fails a PR that leaves an entry there, and `scripts/changelog-assemble.sh` refuses to run while one is there. A PR that only moves existing `[Unreleased]` entries into fragments passes if every moved entry is a line of an added fragment.
 
@@ -33,7 +33,7 @@ A normal PR may edit `.claude-plugin/plugin.json` and `.claude/harness.json` but
 The release PR is the only PR that edits `CHANGELOG.md` otherwise.
 
 1. Run `bash scripts/changelog-assemble.sh <N.N.N> <YYYY-MM-DD>`. It writes the release section and deletes every fragment.
-2. Bump `.claude-plugin/plugin.json` `version` and `.claude/harness.json` `templatecentral_version` to `N.N.N`, higher than before. Change nothing else in those files.
+2. Bump `.claude-plugin/plugin.json` `version` and `.claude/harness.json` `protostar_version` to `N.N.N`, higher than before. Change nothing else in those files.
 3. Touch no other file. A release does not need one: golden hashes and the README do not carry the version.
 
 `scripts/changelog-check.sh` replays step 1 on the merge base and needs the result to match `CHANGELOG.md` byte for byte. Its header has the numbered release rules; a failure names the rule.

@@ -280,15 +280,15 @@ check_readme_badge_matches_plugin() {
 }
 
 check_repo_harness_version_matches_plugin() {
-  header "Repo .claude/harness.json templatecentral_version matches plugin.json"
+  header "Repo .claude/harness.json protostar_version matches plugin.json"
   local root pv hj hv
   root="$(_repo_root)"; pv="$(_plugin_version)"; hj="$root/.claude/harness.json"
   [[ -f "$hj" && -n "$pv" ]] || { pass ".claude/harness.json or version absent — skipping"; return; }
-  hv=$(json_get "$hj" templatecentral_version)
+  hv=$(json_get "$hj" protostar_version)
   if [[ "$hv" == "$pv" ]]; then
-    pass "harness.json templatecentral_version: $hv"
+    pass "harness.json protostar_version: $hv"
   else
-    fail "Repo .claude/harness.json templatecentral_version ($hv) does not match plugin.json ($pv) — update it"
+    fail "Repo .claude/harness.json protostar_version ($hv) does not match plugin.json ($pv) — update it"
   fi
 }
 

@@ -25,7 +25,7 @@ gb() { local d=$1; shift; bash "$G" -C "$d" "$@" 2>&1; }
 newproj() { mkdir -p "$T/$1"; echo "$T/$1"; }
 BL=.claude/gate-baseline.txt
 tab=$(printf '\t')
-HEADER_LINE='# templatecentral gate baseline v3'
+HEADER_LINE='# protostar gate baseline v3'
 # nent <file>: the number of entry lines.
 nent() { tail -n +2 "$1" | grep -c .; }
 # nentx <file>: the entry lines of every gate except docs. A refresh records the project's docs findings too (the seeded docs/harness.md names files this fixture lacks); these checks count the lint entries.
@@ -225,10 +225,10 @@ mkdir -p "$BA/web/dist" "$BA/.claude"; head -c 3000 /dev/urandom >"$BA/web/dist/
 out=$(cd "$BA" && BUNDLE_DIR="$BA/web" bash scripts/check-bundle-size.sh 2>&1); check "absolute BUNDLE_DIR: the gate passes on the recorded entry" 0 $?
 contains "absolute BUNDLE_DIR: it passes by the baseline" "within the adoption baseline" "$out"
 # an entry an earlier release recorded under the absolute BUNDLE_DIR still counts
-printf '# templatecentral gate baseline v3\nbundle-size\t%s\t5000\n' "$BA/web" >"$BA/$BL"
+printf '# protostar gate baseline v3\nbundle-size\t%s\t5000\n' "$BA/web" >"$BA/$BL"
 out=$(cd "$BA" && BUNDLE_DIR="$BA/web" bash scripts/check-bundle-size.sh 2>&1); check "absolute-key entry: the gate still passes" 0 $?
 contains "absolute-key entry: it passes by the baseline" "within the adoption baseline" "$out"
-printf '# templatecentral gate baseline v3\nbundle-size\t%s\t10\n' "$BA/web" >"$BA/$BL"
+printf '# protostar gate baseline v3\nbundle-size\t%s\t10\n' "$BA/web" >"$BA/$BL"
 (cd "$BA" && BUNDLE_DIR="$BA/web" bash scripts/check-bundle-size.sh >/dev/null 2>&1); check "absolute-key entry: growth past it still fails" 1 $?
 NP=$(mkba bundlenopkg); rm -f "$NP/package.json"; mkdir -p "$NP/web"; : >"$NP/web/vite.config.ts"
 out=$(bash "$G" -C "$NP" run record bundle-size 2>&1)

@@ -30,6 +30,11 @@
 # lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) is inferred from the evidence (docs/quality-baseline.md or .claude/gate-baseline.txt alone = adopt; scaffold is never inferred, a stack guide copy proves nothing) and otherwise fails closed, printing both commands: --apply exits 2 and writes nothing, and a dry run exits 1,
 # until --route names it; --apply then records it. A recorded route that --route contradicts is exit 2, and so is a manifest with more than one "route" key.
 # No manifest: --route adopt still runs the adopt part on --apply but nothing records the route; without --route no adopt part runs.
+# Renamed names (templatecentral to protostar). A refresh commit is judged by the gates already on the base branch, and gates of 8.x know only the old names,
+# so an older project moves in two steps: (1) a manifest with only templatecentral_version gets protostar_version beside it, with the same value, and
+# line 1 of .claude/gate-baseline.txt stays; (2) once both keys carry a version of 9.0.0 or later, the first run that stamps a later version drops the
+# old key and renames that line. The same version run again changes neither. --apply also copies git config templatecentral.base to protostar.base and
+# keeps the old key. Merge each refresh before the next one: a later version run on an unmerged first step leaves the base-branch gates an unknown name.
 # Toolchain part: every --apply also runs refresh-toolchain.sh (lefthook, prettier, knip declared; minimumReleaseAge and lefthook allowBuilds; the eslint
 # ignore for the seeded scripts; fastapi ruff and pyright excludes), Next.js also ships check-route-logging.mjs, and a non-adopt route whose complexity
 # rule, knip.jsonc, jscpd or lefthook is missing runs the adopt part too. See harness-refresh.md.
@@ -93,6 +98,11 @@ if ! GEN=$(cd -- "$(dirname -- "$src")" 2>/dev/null && pwd -P); then die "cannot
 SHARED=$GEN/../../scaffold/shared
 MANIFEST=$SHARED/template.manifest
 GBS=$SHARED/template/scripts/gate-baseline.sh
+# The manifest and baseline readers of the gates, so the refresh and the gates read the old and new names the same way.
+# shellcheck source=/dev/null
+. "$SHARED/template/scripts/lib.sh" || die "cannot read $SHARED/template/scripts/lib.sh"
+# The first release whose gates know the new names: only a version it stamped proves the judge of the next refresh knows them.
+TC_BOTH_SINCE=9.0.0
 [ -s "$MANIFEST" ] || die "template.manifest not found at $MANIFEST"
 if ! P=$(cd -P -- "$PROJ" 2>/dev/null && pwd -P); then die "cannot enter $PROJ"; fi
 case "$P$GEN" in *"$NL"*) die "a path contains a newline" ;; esac
@@ -504,11 +514,27 @@ PLUGVER=
 pj=$GEN/../../../.claude-plugin/plugin.json
 [ -f "$pj" ] && PLUGVER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$pj" | head -n 1)
 RECVER=
+HJ_NEW=0
+HJ_OLD=0
 HJ_PARTIAL=0
 if [ -f "$HJ" ] && [ ! -L "$HJ" ]; then
   hj_flat=$(tr -d '\r\n' <"$HJ") || die "cannot read .claude/harness.json"
-  RECVER=$(printf '%s' "$hj_flat" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')
+  HJ_NEW=$(manifest_key_count "$hj_flat" protostar_version)
+  HJ_OLD=$(manifest_key_count "$hj_flat" templatecentral_version)
+  if [ "$HJ_NEW$HJ_OLD" != 00 ]; then
+    # One "key": value per line, whatever the manifest's layout, so manifest_version judges what the text holds.
+    hj_ver=$(printf '%s' "$hj_flat" | grep -oE '"(protostar|templatecentral)_version"[[:space:]]*:[[:space:]]*("[^"]*"|[^,}[:space:]]*)' | sed -E 's/"[[:space:]]*:[[:space:]]*/": /; s/^/  /')
+    RECVER=$(manifest_version "$hj_ver") || die "refusing: .claude/harness.json $RECVER; nothing was written"
+    case "$RECVER" in *[!0-9.]*) RECVER= ;; esac
+  fi
   case "$hj_flat" in *'"refresh"'*:*'"partial"'*) HJ_PARTIAL=1 ;; esac
+fi
+# What this run does with the names an older project holds (the rule is in the header).
+KEYS=keep
+if [ "$HJ_NEW" = 0 ] && [ "$HJ_OLD" = 1 ]; then
+  KEYS=add
+elif [ "$HJ_NEW$HJ_OLD" = 11 ] && version_newer "$PLUGVER" "$RECVER" && ! version_newer "$TC_BOTH_SINCE" "$RECVER"; then
+  KEYS=drop
 fi
 N_OPEN=$((N_REP + N_ADD + N_MOD + N_STALE))
 if [ "$N_OPEN" -gt 0 ] && [ -f "$HJ" ]; then
@@ -578,15 +604,19 @@ if [ "$TREE" != clean ] && [ "$DIRTY_OK" -eq 0 ]; then
   exit 2
 fi
 
-# set_base_cfg: a project whose default branch is not main has no local main for the seeded pre-push to diff against: record the base once in git config (the seeded pre-push reads templatecentral.base).
+# set_base_cfg: copies an older templatecentral.base to protostar.base (the old key stays, for branches with older scripts). A project whose default branch is not main has no local main for the seeded pre-push to diff against: with no key at all, record the base once.
 set_base_cfg() {
 if [ -d "$P/.git" ] || [ -f "$P/.git" ]; then
-  if [ -z "$(git -C "$P" config --get templatecentral.base 2>/dev/null)" ] && ! git -C "$P" rev-parse --verify --quiet refs/heads/main >/dev/null 2>&1; then
+  if OLDB=$(git -C "$P" config --local --get templatecentral.base 2>/dev/null); then
+    if ! git -C "$P" config --local --get protostar.base >/dev/null 2>&1; then
+      git -C "$P" config --local protostar.base "$OLDB" && echo "git config protostar.base = $OLDB (copied from templatecentral.base, which stays)"
+    fi
+  elif ! git -C "$P" config --local --get protostar.base >/dev/null 2>&1 && ! git -C "$P" rev-parse --verify --quiet refs/heads/main >/dev/null 2>&1; then
     DEFB=$(git -C "$P" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)
     case "$DEFB" in
-      '') echo "NOTE: this repository has no local main and no origin/HEAD: tell the seeded pre-push which branch to diff against with this command (pick the default branch from git branch -r): git config templatecentral.base origin/<default-branch>" ;;
-      *[!A-Za-z0-9._/-]*) echo "NOTE: origin/HEAD names an unusual branch ($DEFB): set it yourself with: git config templatecentral.base <ref>" ;;
-      *) git -C "$P" config templatecentral.base "$DEFB" && echo "git config templatecentral.base = $DEFB (the default branch is not main; the seeded pre-push diffs against it; change it with git config templatecentral.base <ref>)" ;;
+      '') echo "NOTE: this repository has no local main and no origin/HEAD: tell the seeded pre-push which branch to diff against with this command (pick the default branch from git branch -r): git config protostar.base origin/<default-branch>" ;;
+      *[!A-Za-z0-9._/-]*) echo "NOTE: origin/HEAD names an unusual branch ($DEFB): set it yourself with: git config protostar.base <ref>" ;;
+      *) git -C "$P" config protostar.base "$DEFB" && echo "git config protostar.base = $DEFB (the default branch is not main; the seeded pre-push diffs against it; change it with git config protostar.base <ref>)" ;;
     esac
   fi
 fi
@@ -710,6 +740,7 @@ if [ -f "$HJ" ]; then
   if [ "$N_REP$N_ADD" != 00 ] || [ "$N_STALE" -gt 0 ]; then NEED=1; fi
   if [ ! -e "$P/$SPF" ] && [ ! -L "$P/$SPF" ]; then NEED=1; fi
   if ! hj_oneline; then NEED=1; fi
+  if [ "$KEYS" = add ]; then NEED=1; fi
   if [ "$N_MOD" -gt 0 ] && [ "$HJ_PARTIAL" -eq 0 ]; then NEED=1; fi
   if [ "$N_MOD" -eq 0 ] && [ "$HJ_PARTIAL" -eq 1 ]; then NEED=1; fi
   # Nothing is open but the record names another version: the stamp is brought to the current one, because every file is proven at its templates.
@@ -717,6 +748,7 @@ if [ -f "$HJ" ]; then
 fi
 if [ "$NEED" -eq 1 ]; then
   unsafe_path "$SPF" && die "refusing: $SPF is a symlink or resolves outside the project"
+  if [ "$KEYS" = drop ]; then unsafe_path .claude/gate-baseline.txt && die "refusing: .claude/gate-baseline.txt is a symlink or resolves outside the project"; fi
   if [ -e "$P/$SPF" ] && [ ! -f "$P/$SPF" ]; then die "refusing: $SPF is not a regular file"; fi
   # The manifest is validated whenever the refresh will write records, whatever its layout; only a layout that is not one-line is rewritten.
   NEWHJ=$(mktemp "${TMPDIR:-/tmp}/hrefresh-hj.XXXXXX") || die "cannot create a temp file"
@@ -947,7 +979,7 @@ if [ -s "$RVF" ]; then
   else echo "FAILED   $RV"; FAILED=1; NWLIST="$NWLIST $RV"; fi
 fi
 
-if [ "$N_MOD" -gt 0 ] && [ -f "$HJ" ]; then echo "version not bumped: $(waiting_text) (templatecentral_version in .claude/harness.json stays as it is)"; fi
+if [ "$N_MOD" -gt 0 ] && [ -f "$HJ" ]; then echo "version not bumped: $(waiting_text) (the version in .claude/harness.json stays as it is)"; fi
 
 # drop_records <file listing the removed paths>: run inside the project. Deletes the one-line .claude/harness.json entry of each removed path (fixing the comma of the entry before the block end), its .claude/.harness-base copy and its .claude/seeded-paths.txt line.
 drop_records() {
@@ -998,9 +1030,9 @@ shipped_on_disk() {
   if [ -f "$1" ] && [ ! -L "$1" ]; then shipped_scope "$1"; fi
   return 0
 }
-# refresh_records <file listing the written paths> <version or empty> <complete|partial>: run inside the project. Replaces the origin_hash of each written path in .claude/harness.json in place, inserts one line for a path with no entry, writes .claude/seeded-paths.txt when it is absent (every shipped path the records name that is on disk, as a fresh scaffold does) or appends the written shipped paths to it, re-hashes it, sets the version when one is given, and records or clears the partial marker. The one-line entry shape stays, because seeded-files.sh and gate-ratchet.sh read nothing else.
+# refresh_records <file listing the written paths> <version or empty> <complete|partial> [add|drop|keep the old version key]: run inside the project. "add" writes protostar_version beside templatecentral_version; "drop" removes the old one, only when a version is stamped. Replaces the origin_hash of each written path in .claude/harness.json in place, inserts one line for a path with no entry, writes .claude/seeded-paths.txt when it is absent (every shipped path the records name that is on disk, as a fresh scaffold does) or appends the written shipped paths to it, re-hashes it, sets the version when one is given, and records or clears the partial marker. The one-line entry shape stays, because seeded-files.sh and gate-ratchet.sh read nothing else.
 refresh_records() {
-  local wrote=$1 ver=$2 state=$3 hj=.claude/harness.json sp=.claude/seeded-paths.txt p want have_n mapf tmp paths news srcmap tsrc
+  local wrote=$1 ver=$2 state=$3 keys=${4:-keep} hj=.claude/harness.json sp=.claude/seeded-paths.txt p want have_n mapf tmp paths news srcmap tsrc
   paths=$(sed -n 's/^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "\([^"]*\)" },\{0,1\}$/\1/p' "$hj") || return 1
   [ -n "$paths" ] || return 1
   want=$(grep -o '"path":' "$hj" | wc -l) || true
@@ -1034,13 +1066,13 @@ refresh_records() {
     printf '%s\t%s\n' "$p" "$(sha "$p")"
   done >"$mapf" || { rm -f -- "$mapf" "$tmp"; return 1; }
   cp -p -- "$hj" "$tmp" || { rm -f -- "$mapf" "$tmp"; return 1; }
-  awk -F'\t' -v ver="$ver" -v state="$state" '
+  awk -F'\t' -v ver="$ver" -v state="$state" -v keys="$keys" '
     FILENAME == ARGV[1] { h[$1] = $2; ord[++n] = $1; next }
     { L[++m] = $0 }
     END {
       for (i = 1; i <= m; i++) {
         line = L[i]
-        if (ver != "" && line ~ /"templatecentral_version": "/) { sub(/"templatecentral_version": "[^"]*"/, "\"templatecentral_version\": \"" ver "\"", line); L[i] = line }
+        if (ver != "" && line ~ /"(protostar|templatecentral)_version": "/) { sub(/_version": "[^"]*"/, "_version\": \"" ver "\"", line); L[i] = line }
         if (line ~ /"seeded_files": [{]/) inf = 1
         else if (inf && !c && line ~ /^  [}]/) c = i
         if (inf && match(line, /"origin_hash": "[0-9a-f]*", "path": "/)) {
@@ -1054,6 +1086,10 @@ refresh_records() {
       for (i = 1; i < c; i++) {
         line = L[i]
         if (!inf_seen && line ~ /^  "refresh": /) continue
+        if (!inf_seen && line ~ /^  "templatecentral_version": "/) {
+          if (keys == "drop" && ver != "" && line ~ /,$/) continue
+          if (keys == "add") { t = line; sub(/"templatecentral_version"/, "\"protostar_version\"", t); if (t !~ /,$/) t = t ","; print t }
+        }
         if (line ~ /"seeded_files": [{]/) { inf_seen = 1; if (state == "partial") print "  \"refresh\": \"partial\"," }
         if (i == c - 1 && add > 0 && line !~ /,$/) line = line ","
         print line
@@ -1119,13 +1155,19 @@ if [ -f "$HJ" ] && { [ -s "$WROTE" ] || [ "$NEED" -eq 1 ]; }; then
     if ! write_file "$P/$p" "$P/$BASE/$p" 644; then echo "FAILED   $BASE/$p"; FAILED=1; NWLIST="$NWLIST $BASE/$p"; STATE=partial; VER=; fi
   done <"$WROTE"
   # The records keep the one-line entry shape tc-copy.sh writes and the seeded-files and gate-ratchet readers require: each hash is replaced in place and a new entry is one inserted line.
-  if ! (cd "$P" && refresh_records "$WROTE" "$VER" "$STATE"); then
+  if ! (cd "$P" && refresh_records "$WROTE" "$VER" "$STATE" "$KEYS"); then
     echo "could not update .claude/harness.json (the manifest or $SPF could not be written; nothing claims a newer version)"; FAILED=1; NWLIST="$NWLIST .claude/harness.json"
   else
     if [ "$SP_NEW" -eq 1 ] && [ -f "$P/$SPF" ]; then
       echo "wrote    $SPF (the shipped paths seeded-files.sh may exempt, as a fresh scaffold writes it)"
     fi
     if [ -n "$VER" ]; then CURRENT=1; RECVER=$VER; fi
+    BL=$P/.claude/gate-baseline.txt
+    if [ "$KEYS" = drop ] && [ -n "$VER" ] && [ -f "$BL" ] && [ "$(head -n 1 "$BL")" = "$BASELINE_HEADER_OLD" ]; then
+      BLT=$(mktemp "$BL.tmp.XXXXXX") || die "cannot create a temp file next to .claude/gate-baseline.txt"
+      if cp -p -- "$BL" "$BLT" && { printf '%s\n' "$BASELINE_HEADER"; tail -n +2 "$BL"; } >"$BLT" && mv -f -- "$BLT" "$BL"; then echo "wrote    .claude/gate-baseline.txt (line 1 now: $BASELINE_HEADER)"; WLIST="$WLIST .claude/gate-baseline.txt"
+      else rm -f -- "$BLT"; echo "FAILED   .claude/gate-baseline.txt line 1"; FAILED=1; NWLIST="$NWLIST .claude/gate-baseline.txt"; fi
+    fi
     if [ "$STATE" = partial ]; then echo "recorded .claude/harness.json as a partial refresh (\"refresh\": \"partial\"); the version stamp stays at ${RECVER:-its old value}"; fi
   fi
 elif [ -s "$WROTE" ]; then
@@ -1176,7 +1218,7 @@ if [ -f "$HJ" ] && [ -f "$P/$RAE" ] && [ ! -L "$P/$RAE" ] && grep -qF "\"$RAE\""
   RESX=$(mktemp "${TMPDIR:-/tmp}/hrefresh-resx.XXXXXX") || die "cannot create a temp file"
   awk -F "$TAB" -v f="$RAE" '!(($1 == "ADD" || $1 == "REPLACE") && $2 == f)' "$RES" >"$RESX" && cat -- "$RESX" >"$RES"
   rm -f -- "$RESX"
-  if write_file "$P/$RAE" "$P/$BASE/$RAE" 644 && (cd "$P" && refresh_records "$RAEL" "" "$STATE"); then :
+  if write_file "$P/$RAE" "$P/$BASE/$RAE" 644 && (cd "$P" && refresh_records "$RAEL" "" "$STATE" keep); then :
   else echo "FAILED   could not re-record $RAE"; FAILED=1; NWLIST="$NWLIST $RAE(record)"; fi
   rm -f -- "$RAEL"
 fi
