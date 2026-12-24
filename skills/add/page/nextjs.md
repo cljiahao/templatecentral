@@ -1,6 +1,6 @@
 <!-- ref: add/page/nextjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 # Add a Page
 
@@ -21,11 +21,11 @@
 
 > **Public pages with auth installed:** `src/proxy.ts` redirects every path not in `PUBLIC_PATHS` to `/login`, route group or not. Add the new `PAGE_ROUTES` constant (Step 6) to `PUBLIC_PATHS` there, or the "public" page is login-gated.
 
-> **Dashboard pages require auth.** No `src/app/dashboard/` yet → run `templatecentral:add` (auth) first; it creates the route group.
+> **Dashboard pages require auth.** No `src/app/dashboard/` yet → run `protostar:add` (auth) first; it creates the route group.
 
-> `proxy.ts` only gates routing on cookie presence — it is not the authoritative check. Every protected route group must additionally `await auth.api.getSession({ headers: await headers() })` in its `layout.tsx` and `redirect()` when null — see `templatecentral:add (auth)` Step 8.
+> `proxy.ts` only gates routing on cookie presence — it is not the authoritative check. Every protected route group must additionally `await auth.api.getSession({ headers: await headers() })` in its `layout.tsx` and `redirect()` when null — see `protostar:add (auth)` Step 8.
 
-> For API endpoints, use `templatecentral:add (endpoint)`.
+> For API endpoints, use `protostar:add (endpoint)`.
 
 ### 2. Create the Page File
 

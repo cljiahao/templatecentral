@@ -1,6 +1,6 @@
 <!-- ref: add/pagination/nextjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ### Next.js (Drizzle + Zod)
 
 **1. Reusable Pagination Schema** (canonical: `validation-patterns/patterns.md`; reuse an existing `src/lib/validation/schemas.ts`)
@@ -70,7 +70,7 @@ export async function listProjects({ page, limit, sort }: PaginationParams) {
 }
 ```
 
-If `src/app/api/projects/route.ts` already exists (e.g. the `POST` from `templatecentral:add (error-handling)`), add this `GET` beside it — never overwrite the file:
+If `src/app/api/projects/route.ts` already exists (e.g. the `POST` from `protostar:add (error-handling)`), add this `GET` beside it — never overwrite the file:
 
 ```ts
 // src/app/api/projects/route.ts

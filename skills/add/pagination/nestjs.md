@@ -1,6 +1,6 @@
 <!-- ref: add/pagination/nestjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ### NestJS (TypeScript + Zod; Drizzle or Kysely)
 
 Run `TC_PART=leaf TC_LEAF=add/pagination/nestjs bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies every file in `<skill-dir>/pagination/nestjs/template/` (listed in `<skill-dir>/pagination/nestjs/template.manifest`) into the project, and writes nothing, ending with a `STOP:` line, when a path is in the way. A later step that names one of those files only explains it.
@@ -28,7 +28,7 @@ export class ProjectsModule {}
 
 **3. Project Response DTO**
 
-`src/modules/projects/projects.dto.ts` may already exist (from `templatecentral:add (endpoint)`, holding `CreateProjectDto`). **Add** the schema and class below to it; do not overwrite the existing DTOs. Create the file (with the two imports) only if it is absent.
+`src/modules/projects/projects.dto.ts` may already exist (from `protostar:add (endpoint)`, holding `CreateProjectDto`). **Add** the schema and class below to it; do not overwrite the existing DTOs. Create the file (with the two imports) only if it is absent.
 
 ```ts
 // src/modules/projects/projects.dto.ts
@@ -236,7 +236,7 @@ export class ProjectsService {
 
 **Mongoose** — same contract: `this.model.find().sort({ [field]: direction === 'asc' ? 1 : -1 }).skip(offset).limit(limit).lean()` alongside `this.model.countDocuments()`, mapping `_id` to `id` before `ProjectDto.schema.parse`.
 
-The route is public as written — apply the authorization decision from `templatecentral:add (endpoint)` (Step 6) before shipping.
+The route is public as written — apply the authorization decision from `protostar:add (endpoint)` (Step 6) before shipping.
 
 > **Coupling with `add/error-handling/nestjs`.** Its `HttpExceptionFilter` collapses most
 > 400 bodies to `{ error: 'Bad request' }` but passes through a body that already carries an

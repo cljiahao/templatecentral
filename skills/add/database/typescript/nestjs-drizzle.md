@@ -1,6 +1,6 @@
 <!-- ref: add/database/typescript/nestjs-drizzle.md
      loaded-by: add/database/typescript.md → add/SKILL.md
-     prereq: Stack = NestJS, ORM = Drizzle (SQL, standard auth). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = NestJS, ORM = Drizzle (SQL, standard auth). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## NestJS + Drizzle (SQL)
 
 > **Drizzle ORM v1** is pre-release — pin the RC exactly. v1 moved `casing` from `drizzle()` to schema-level `snakeCase`/`camelCase` helpers ([v1 migration guide](https://orm.drizzle.team/docs/v1-migration-guide)).
@@ -166,7 +166,7 @@ pnpm db:generate && pnpm check && pnpm build && pnpm test && pnpm test:e2e
 
 Confirm the migration file was generated and every command passes.
 
-> High compliance later: `templatecentral:migrate` (database) switches to Kysely + AWS IAM.
+> High compliance later: `protostar:migrate` (database) switches to Kysely + AWS IAM.
 
 ---
 
@@ -178,7 +178,7 @@ Confirm the migration file was generated and every command passes.
 
 ## Completing Auth Integration
 
-> **Only if `templatecentral:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
+> **Only if `protostar:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
 
 **Step A — Add `hashedPassword` to `src/database/schema.ts`**
 

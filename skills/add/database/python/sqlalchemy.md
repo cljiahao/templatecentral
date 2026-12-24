@@ -1,6 +1,6 @@
 <!-- ref: add/database/python/sqlalchemy.md
      loaded-by: add/database/python.md → add/SKILL.md
-     prereq: Stack = FastAPI, DB = SQLAlchemy standard (password) auth. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = FastAPI, DB = SQLAlchemy standard (password) auth. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI + SQLAlchemy (SQL)
 
 ### A1. Install Dependencies
@@ -41,7 +41,7 @@ Add to `src/.env` (never commit) and document in `src/.env.default`:
 DATABASE_URL=postgresql+psycopg://your-user:your-password@localhost:5432/your-db
 ```
 
-CI has no `src/.env` and `session.py` builds the engine at import, so seed a placeholder in **`test/conftest.py`** next to the other `os.environ.setdefault` lines (add `import os` and move `from app import app` into the fixture if they are not there yet — see `templatecentral:add` (auth) Step 11). Tests override `get_db`, so this URL is never queried:
+CI has no `src/.env` and `session.py` builds the engine at import, so seed a placeholder in **`test/conftest.py`** next to the other `os.environ.setdefault` lines (add `import os` and move `from app import app` into the fixture if they are not there yet — see `protostar:add` (auth) Step 11). Tests override `get_db`, so this URL is never queried:
 
 ```python
 os.environ.setdefault("DATABASE_URL", "sqlite://")
@@ -168,13 +168,13 @@ python -m pytest test/ -q
 
 Confirm all tests pass.
 
-> High compliance later: `templatecentral:migrate` (database) switches to AWS IAM auth.
+> High compliance later: `protostar:migrate` (database) switches to AWS IAM auth.
 
 ---
 
 ## Completing Auth Integration (SQLAlchemy)
 
-> **Only if `templatecentral:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
+> **Only if `protostar:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
 
 ### Step A — Create `src/models/user.py`
 

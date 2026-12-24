@@ -9,7 +9,7 @@
 # (5) the managed tail is prettier-formatted: after a scaffold and after a trim (tight tail, text hard against the markers, project Skills section, CRLF file) `prettier --check AGENTS.md` passes when prettier is found
 #     (PRETTIER=<bin>, prettier on PATH, an npx cache copy, or npx), the blank-line rules hold either way (one blank line after BEGIN, before END and around each tail heading), a second trim is byte-identical, and the tail names no retired hook;
 # (3) an edited Skills section stays, with a NOTE, while the tail is still refreshed;
-# (a) an old tail with no markers is recognised as templateCentral's (allow-list of seeded lines), wrapped and trimmed to the lean size, prettier-clean and idempotent;
+# (a) an old tail with no markers is recognised as Protostar's (allow-list of seeded lines), wrapped and trimmed to the lean size, prettier-clean and idempotent;
 # (b) a project line inside the old tail (wrapped or not) is moved above the block under a notes heading and named in the output, never dropped;
 # (c) a tail under `## AI Harness` with fewer than 3 seeded lines is left alone, the NOTE prints a ready wrap command that works, and a file with no tail gets a NOTE;
 # (r) real AGENTS.md files (scrubbed copies of seven adopted projects): no hand step, the seeded part inside 6144 bytes, project lines kept, prettier-clean, idempotent, marker never lowered, over-target size caused by project text is a NOTE not a FAIL; a prettier-formatted Skills section still matches;
@@ -181,7 +181,7 @@ for s in $STACKS; do
   check 0 "$(grep -c '^## Git Workflow' "$e/AGENTS.md")" "$s edited: tail still refreshed"
   check "$(sha "$e/AGENTS.md")" "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$e/.claude/harness.json")" "$s edited: record matches"
 
-  # (a) old tail without markers: recognised as templateCentral's, wrapped and trimmed to the lean tail
+  # (a) old tail without markers: recognised as Protostar's, wrapped and trimmed to the lean tail
   n="$T/$s-nomark"; seed "$n" "$s" || continue; oldformat "$n" "$s"
   awk -v bm="$OBM" -v em="$OEM" '$0 != bm && $0 != em' "$n/AGENTS.md" > "$n/AGENTS.new" && mv "$n/AGENTS.new" "$n/AGENTS.md"; rerecord "$n"
   out=$(bash "$TRIM" "$n" 2>&1)
@@ -228,7 +228,7 @@ for s in $STACKS; do
   check "$xb" "$(sha "$x/AGENTS.md")" "$s arbitrary: AGENTS.md is byte-identical"
   hl=$(grep -n '^## AI Harness' "$x/AGENTS.md" | head -1 | cut -d: -f1)
   check 1 "$(grep -c "lines $hl-" <<< "$out")" "$s arbitrary: NOTE names the heading line"
-  # the printed command is ready to run: run it, then trim again; the foreign lines end under the notes heading, the tail is templateCentral's
+  # the printed command is ready to run: run it, then trim again; the foreign lines end under the notes heading, the tail is Protostar's
   cmd=$(grep -m1 "^ *awk -v h=" <<< "$out" | sed 's/^ *//')
   check 1 "$(grep -c "mv .*AGENTS.md" <<< "$cmd")" "$s arbitrary: NOTE prints a ready command"
   (cd "$x" && eval "$cmd") > /dev/null 2>&1; check 0 "$?" "$s arbitrary: the printed command runs"
@@ -572,7 +572,7 @@ while IFS='|' read -r name stack skills keep; do
   check 0 "$(grep -c 'run this to wrap\|^NOTE .*no protostar-tail markers\|^FAIL' <<< "$out")" "real $name: no hand step, no FAIL"
   check 1 "$(grep -c '^wrapped ' <<< "$out")" "real $name: tail wrapped by the script"
   check 1 "$(grep -c "^$BM\$" "$r/AGENTS.md")" "real $name: one BEGIN marker"
-  check "$skills" "$(grep -c '^## Skills$' "$r/AGENTS.md" | awk '{print ($1 == 0) ? 1 : 0}')" "real $name: Skills section removed only when it is templateCentral's text"
+  check "$skills" "$(grep -c '^## Skills$' "$r/AGENTS.md" | awk '{print ($1 == 0) ? 1 : 0}')" "real $name: Skills section removed only when it is Protostar's text"
   if grep -q '^## Skills$' "$FIX/real/$name.md"; then check "$skills" "$(grep -c '^removed  ## Skills section' <<< "$out")" "real $name: Skills outcome reported"; fi
   check 1 "$(grep -cF -- "$keep" "$r/AGENTS.md")" "real $name: project text kept once ($keep)"
   check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$r/AGENTS.md" | grep -cF -- "$keep")" "real $name: project text not inside the managed block"
@@ -603,7 +603,7 @@ while IFS='|' read -r name stack skills keep; do
   check 1 "$(grep -c "^updated  AGENTS.md line 1: .* -> <!-- protostar: $stack@6.1.0 -->" <<< "$out")" "real $name: the update above the floor only renames"
 done <<< "$REAL"
 
-# a prettier-formatted seeded Skills section (columns re-aligned, wrapped) still counts as templateCentral's text
+# a prettier-formatted seeded Skills section (columns re-aligned, wrapped) still counts as Protostar's text
 if [[ -n "$PRET" ]]; then
   for s in nextjs nestjs vite-react fastapi; do
     pf="$T/pretty-$s"; seed "$pf" "$s" || continue; oldformat "$pf" "$s"
@@ -621,7 +621,7 @@ fi
 # refusals
 check 2 "$(bash "$TRIM" "$T/nope" > /dev/null 2>&1; echo $?)" "a missing folder exits 2"
 mkdir -p "$T/nomarker"; printf '# Mine\n' > "$T/nomarker/AGENTS.md"
-check 2 "$(bash "$TRIM" "$T/nomarker" > /dev/null 2>&1; echo $?)" "an AGENTS.md with no templateCentral marker exits 2"
+check 2 "$(bash "$TRIM" "$T/nomarker" > /dev/null 2>&1; echo $?)" "an AGENTS.md with no Protostar marker exits 2"
 
 fi # REAL
 

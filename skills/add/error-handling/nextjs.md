@@ -1,6 +1,6 @@
 <!-- ref: add/error-handling/nextjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Next.js — Error Handling
 
 **1. Global Error Handler (Already Present)**
@@ -74,7 +74,7 @@ export const handleApiError = (
 
 **2. API Route Example with Validation**
 
-`proxy.ts` passes any request carrying a session cookie, forged or not — so the handler validates the session itself (omit those two lines only in a project without `templatecentral:add (auth)`):
+`proxy.ts` passes any request carrying a session cookie, forged or not — so the handler validates the session itself (omit those two lines only in a project without `protostar:add (auth)`):
 
 ```ts
 // src/app/api/projects/route.ts

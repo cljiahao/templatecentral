@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lint-skills.sh — mechanical pattern checks for templateCentral skills
+# scripts/lint-skills.sh — mechanical pattern checks for Protostar skills
 #
 # Usage:  bash scripts/lint-skills.sh [SKILLS_DIR]   (run from the repo root; default: skills)
 #
@@ -34,12 +34,12 @@ FAILED=0
 #
 # v5.0.0 — seeded project skills use directory form `.claude/skills/<name>/SKILL.md`. Flat skill
 # files are silently ignored by Claude Code (flat files only work under `.claude/commands/`).
-# Projects seeded below v5.0.0 must run `templatecentral:migrate` to convert them.
+# Projects seeded below v5.0.0 must run `protostar:migrate` to convert them.
 #
 # v6.0.0 — settings.json hooks use the exec form `"command": "<bin>", "args": [...]` with
 # `${CLAUDE_PROJECT_DIR}`-anchored script paths; an array-valued `"command": [...]` is silently
 # ignored by Claude Code. Projects marked below v6.0.0 carry inert hooks and must re-sync
-# settings.json + hooks from the harness kit via `templatecentral:migrate`.
+# settings.json + hooks from the harness kit via `protostar:migrate`.
 HARNESS_SCHEMA_VERSION="6.0.0"
 
 fail() { echo "FAIL: $*"; FAILED=1; }
@@ -124,7 +124,7 @@ check_no_cve_identifiers() {
 }
 
 check_no_jurisdiction_specific() {
-  # templateCentral is industry- and country-neutral, so known jurisdiction-specific framework
+  # Protostar is industry- and country-neutral, so known jurisdiction-specific framework
   # names must not appear in skills. Extend the list when a new term is discovered; remove one
   # only if the project explicitly targets that jurisdiction.
   # audit/implementation.md is excluded — it names these patterns in its C6 check. TIMELESS.
@@ -220,25 +220,73 @@ check_no_comment_narration() {
 check_no_ghost_agent_names() {
   # Ghost agent / skill names that must never appear as invocations in skill files:
   #   shared-(build|review|test|update|cleanup)-agent → de-registered; use the cat-path contract
-  #   <stack>-scaffold → templatecentral:scaffold
-  #   templatecentral:shared-migrate, shared-migrate-database → templatecentral:migrate
-  #   templatecentral:shared-audit → /tc-audit
-  #   shared-code-standards / <stack>-code-standards → templatecentral:standards
-  #   nextjs-add-auth → templatecentral:add (auth)
-  #   templatecentral:(build|test|review|cleanup) — utilities with no `name:` frontmatter, so they
+  #   <stack>-scaffold → protostar:scaffold
+  #   protostar:shared-migrate, shared-migrate-database → protostar:migrate
+  #   protostar:shared-audit → /tc-audit
+  #   shared-code-standards / <stack>-code-standards → protostar:standards
+  #   nextjs-add-auth → protostar:add (auth)
+  #   protostar:(build|test|review|cleanup) — utilities with no `name:` frontmatter, so they
   #     cannot be invoked as skills; reference them as
   #     `<name> utility (cat skills/<name>/SKILL.md via plugin root)`
-  #   templatecentral:(audit|write-skill) — repo-internal project skills (.claude/skills/), not
+  #   protostar:(audit|write-skill) — repo-internal project skills (.claude/skills/), not
   #     shipped; use /tc-audit and /tc-write-skill
-  # Legitimate shipped registered skills: templatecentral:scaffold, :add, :migrate, :standards.
+  # Legitimate shipped registered skills: protostar:scaffold, :add, :migrate, :standards.
   # audit/implementation.md and CONVENTIONS.md are excluded — they document the banned names.
   header "Ghost agent / skill names"
   # shellcheck disable=SC2016  # literal backticks/colons are regex content, not shell expansions
   report "$(scan -E \
-    '`shared-(build|review|test|update|cleanup)-agent`|templatecentral:(fastapi|nestjs|nextjs|vite-react)-scaffold|templatecentral:shared-migrate|`shared-migrate-database`|templatecentral:shared-audit|`shared-code-standards`|`(fastapi|nestjs|nextjs|vite-react)-code-standards`|`nextjs-add-auth`|templatecentral:(build|test|review|cleanup|audit|write-skill)' \
+    '`shared-(build|review|test|update|cleanup)-agent`|protostar:(fastapi|nestjs|nextjs|vite-react)-scaffold|protostar:shared-migrate|`shared-migrate-database`|protostar:shared-audit|`shared-code-standards`|`(fastapi|nestjs|nextjs|vite-react)-code-standards`|`nextjs-add-auth`|protostar:(build|test|review|cleanup|audit|write-skill)' \
     'audit/implementation' 'CONVENTIONS\.md')" \
-    "Ghost agent/skill name — templatecentral:(build|test|review|cleanup) are de-registered utilities (load via cat-path). templatecentral:audit / :write-skill moved to repo-internal project skills /tc-audit / /tc-write-skill (.claude/skills/) and must not be referenced from shipped skills/. Registered shipped skills (invoke normally): templatecentral:scaffold, :add, :migrate, :standards" \
+    "Ghost agent/skill name — protostar:(build|test|review|cleanup) are de-registered utilities (load via cat-path). protostar:audit / :write-skill moved to repo-internal project skills /tc-audit / /tc-write-skill (.claude/skills/) and must not be referenced from shipped skills/. Registered shipped skills (invoke normally): protostar:scaffold, :add, :migrate, :standards" \
     "No ghost agent/skill names"
+}
+
+check_no_old_skill_prefix() {
+  # A skill named with the old plugin prefix does not resolve. The whole repository is read, not only
+  # SKILLS_DIR, because docs, issue templates and scripts name skills too. Allowed, and nothing else:
+  # CHANGELOG.md, tests/fixtures/, superseded-*.txt, the README upgrade block, and the hook shim
+  # marker, which installed clones still carry. TIMELESS.
+  header "Old skill prefix"
+  local root old=templatecentral top hits rc=0 mode=--no-index
+  if ! root=$(cd "$SKILLS_DIR/.." 2>/dev/null && pwd -P); then
+    fail "Old skill prefix: cannot resolve the repository root above $SKILLS_DIR"
+    return
+  fi
+  # A git hook exports GIT_DIR, which would point these calls at the wrong repository.
+  top=$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" rev-parse --show-toplevel 2>/dev/null || true)
+  # In a checkout only tracked files are read; a plain directory has no index to go by.
+  [[ "$top" != "$root" ]] || mode=
+  hits=$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" grep ${mode:+"$mode"} -nI -F -e "$old:" -- . \
+    ':(exclude)CHANGELOG.md' ':(exclude)tests/fixtures' ':(exclude,glob)**/superseded-*.txt') || rc=$?
+  if ((rc > 1)); then
+    fail "Old skill prefix: git grep failed with status $rc, so the repository was not checked"
+    return
+  fi
+  hits=$(printf '%s\n' "$hits" | OLD="$old" ROOT="$root" awk '
+    BEGIN {
+      old = ENVIRON["OLD"]; marker = old ": lefthook"
+      readme = ENVIRON["ROOT"] "/README.md"
+      while ((getline line < readme) > 0) {
+        n++
+        if (line == "<!-- BEGIN:rename-upgrade-steps -->") { begins++; from = n }
+        if (line == "<!-- END:rename-upgrade-steps -->") { ends++; to = n }
+      }
+      if (begins || ends)
+        if (begins != 1 || ends != 1 || to < from) {
+          print "README.md: the rename-upgrade-steps markers must appear once each, BEGIN first"
+          from = 0; to = 0
+        }
+    }
+    $0 != "" {
+      split($0, part, ":")
+      if (part[1] == "README.md" && from && part[2] + 0 > from && part[2] + 0 < to) next
+      text = substr($0, length(part[1]) + length(part[2]) + 3)
+      while ((i = index(text, marker)) > 0) text = substr(text, 1, i - 1) substr(text, i + length(marker))
+      if (index(text, old ":")) print
+    }')
+  report "$hits" \
+    "Old skill prefix found — name the skill protostar:<skill>" \
+    "No old skill prefix outside the allowed paths"
 }
 
 check_skillmd_description_length() {
@@ -491,7 +539,7 @@ check_file_line_budget() {
 }
 
 check_nesting_depth() {
-  # Skills nested more than 3 directory levels under skills/ are unreachable by templateCentral's
+  # Skills nested more than 3 directory levels under skills/ are unreachable by Protostar's
   # ref-file loader and indicate a structure drift from CONVENTIONS.md §1. TIMELESS.
   # The depth is counted from the normalised directory name, so "skills" and "skills/"
   # agree: NF>5 catches skills/a/b/c/d/file.md (4+ dirs deep). The files under any template*/ tree
@@ -1094,7 +1142,7 @@ check_no_absolute_plugin_path() {
   # populated for CC !-injection, not the agent-run cat blocks used here). See CONVENTIONS.md §1.
   # TIMELESS: skills must be portable across Agent-Skills tools; the install path is never hardcoded.
   header "No absolute plugin-path or \${CLAUDE_SKILL_DIR} references"
-  report "$(scan -E 'plugins/marketplaces/templatecentral|CLAUDE_SKILL_DIR' 'CONVENTIONS.md')" \
+  report "$(scan -E 'plugins/marketplaces/(protostar|templatecentral)|CLAUDE_SKILL_DIR' 'CONVENTIONS.md')" \
     "Use the <skill-dir> placeholder (CONVENTIONS.md §1), not an absolute plugin path or \${CLAUDE_SKILL_DIR}." \
     "No absolute plugin-path / \${CLAUDE_SKILL_DIR} references (all use <skill-dir>)"
 }
@@ -1199,7 +1247,7 @@ PY
 
 check_ref_header_prereq_suffix() {
   # CONVENTIONS §4: a ref file's prereq must state how it is loaded — ending with
-  # "— it is loaded at runtime by the templatecentral:<skill> skill" (or noting it is a
+  # "— it is loaded at runtime by the protostar:<skill> skill" (or noting it is a
   # de-registered agent utility). The bare "Do not invoke this file directly." form tends to
   # drift back in; this locks the full form so routing intent stays self-documenting. TIMELESS.
   header "Ref-header prereq carries the §4 'loaded at runtime by' clause"
@@ -1211,12 +1259,12 @@ check_ref_header_prereq_suffix() {
     FNR <= 6 {
       if (index($0, "<!-- ref:")) ref = 1
       if (index($0, "prereq:")) prereq = 1
-      if (index($0, "loaded at runtime by the templatecentral:") \
+      if (index($0, "loaded at runtime by the protostar:") \
           || tolower($0) ~ /de-registered|agent utilit|catted directly/) ok = 1
     }
     END { flush() }' {} + 2>/dev/null)
   report "$bad" \
-    "Ref-header prereq missing the §4 'loaded at runtime by the templatecentral:<skill> skill' clause" \
+    "Ref-header prereq missing the §4 'loaded at runtime by the protostar:<skill> skill' clause" \
     "All ref-header prereqs carry the §4 'loaded at runtime by' clause"
 }
 
@@ -2750,7 +2798,7 @@ PY
 
 # ── RUN ALL CHECKS ─────────────────────────────────────────────────────────────
 
-echo "=== templateCentral skill lint ==="
+echo "=== Protostar skill lint ==="
 echo "Checking: $SKILLS_DIR/"
 echo ""
 echo "TIMELESS"
@@ -2758,6 +2806,7 @@ check_no_cve_identifiers
 check_no_jurisdiction_specific
 check_no_hardcoded_secrets
 check_no_ghost_agent_names
+check_no_old_skill_prefix
 check_no_comment_narration
 check_owasp_llm_sections_complete
 check_skillmd_description_length

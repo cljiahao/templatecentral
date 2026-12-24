@@ -1,6 +1,6 @@
 <!-- ref: migrate/general/UPGRADE-NOTES.md
      loaded-by: migrate/SKILL.md
-     prereq: A project seeded by an older plugin version, and the defect report has run or the user asked what changed in the template source. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: A project seeded by an older plugin version, and the defect report has run or the user asked what changed in the template source. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Upgrade notes: older template patterns
 

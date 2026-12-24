@@ -20,7 +20,7 @@ case "$stack" in
     ;;
 esac
 
-. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "run-verify: scripts/lib.sh is missing or unreadable, so the verify cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "run-verify: scripts/lib.sh is missing or unreadable, so the verify cannot run; restore it with protostar:migrate" >&2; exit 2; }
 
 # Pre-push ref lines. Reads stdin unless it is a terminal; a hook push always ends it, and a pipe that stays silent is given up on after 5 s, with no lines, as a manual run.
 refs_fail() {

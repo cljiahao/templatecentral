@@ -1,13 +1,13 @@
 <!-- ref: scaffold/vite-react/source-files.md
      loaded-by: scaffold/SKILL.md
-     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the templatecentral:scaffold skill. -->
+     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the protostar:scaffold skill. -->
 ## Template notes
 
 The files are real files in `<skill-dir>/vite-react/template/` (`AGENTS.md` in `<skill-dir>/vite-react/template-agents/`, the verify skill at `.claude/skills/vite-verify/SKILL.md`, which kit Step E hashes), listed in `<skill-dir>/vite-react/template.manifest`; `tc-copy.sh` copies them, so do not re-type or modify them. Notes:
 
-- `package.json` — Versions are caret floors aligned with the plugin's `<skill-dir>/../../.claude/rules/vite-react.md`. shadcn/ui Radix primitives and `@hookform/resolvers` are omitted; `npx shadcn@latest add` (Step 4) adds them, and `templatecentral:add (test)` adds `@testing-library/user-event`. Freshen pins post-scaffold with the review utility (update mode — `cat "<skill-dir>/../review/SKILL.md"`).
+- `package.json` — Versions are caret floors aligned with the plugin's `<skill-dir>/../../.claude/rules/vite-react.md`. shadcn/ui Radix primitives and `@hookform/resolvers` are omitted; `npx shadcn@latest add` (Step 4) adds them, and `protostar:add (test)` adds `@testing-library/user-event`. Freshen pins post-scaffold with the review utility (update mode — `cat "<skill-dir>/../review/SKILL.md"`).
   - **ESLint 10** (`eslint` + `@eslint/js` — move them together; `@eslint/js` peer-requires the matching `eslint` major). `eslint-plugin-jsx-a11y` (latest release, 6.10.2) declares its `eslint` peer only up to `^9`, so `pnpm install` prints an "unmet peer eslint" warning. It is non-fatal and its rules fire under ESLint 10. Do not add `--legacy-peer-deps` or peer overrides to silence it. ESLint 10's `js.configs.recommended` adds `no-unassigned-vars`, `no-useless-assignment` and `preserve-caught-error`: rethrowing inside `catch` must pass `{ cause: err }` (`throw new Error('msg', { cause: err })`).
-- `eslint.config.mjs` — `eslint-plugin-sonarjs` is pinned exact (`4.2.3`, no caret), identical to the nextjs and nestjs scaffolds; its rule set changes across minor versions, so bump all three together and re-verify. Every block touching sonarjs rules reuses the one `sonarjsPlugin` reference (a second `plugins: { sonarjs }` throws `Cannot redefine plugin "sonarjs"`). Directive hygiene: `templatecentral:standards` code-standards/comments.md. `@vitest/eslint-plugin` is pinned exact (`1.6.28`); its `vitest/expect-expect` and `vitest/valid-expect` rules are errors in the test-file block, so a test with no `expect()` and an `expect(x)` with no matcher both fail lint.
+- `eslint.config.mjs` — `eslint-plugin-sonarjs` is pinned exact (`4.2.3`, no caret), identical to the nextjs and nestjs scaffolds; its rule set changes across minor versions, so bump all three together and re-verify. Every block touching sonarjs rules reuses the one `sonarjsPlugin` reference (a second `plugins: { sonarjs }` throws `Cannot redefine plugin "sonarjs"`). Directive hygiene: `protostar:standards` code-standards/comments.md. `@vitest/eslint-plugin` is pinned exact (`1.6.28`); its `vitest/expect-expect` and `vitest/valid-expect` rules are errors in the test-file block, so a test with no `expect()` and an `expect(x)` with no matcher both fail lint.
 - `docker/15-frame-protection.envsh` — Sourced by the nginx entrypoint before envsubst renders `nginx.conf.template`. An undefined `${VAR}` stops nginx from starting, so it always exports both variables. Never `exit` from it.
 - `src/lib/constants/env.ts` — All env vars use `import.meta.env.VITE_*`; `process.env` does not exist in the browser build.
 
@@ -36,7 +36,7 @@ node -e 'JSON.parse(require("fs").readFileSync("package.json","utf8"))'
 
 - `index.html`: update `<title>` to the project title (the browser tab name)
 - `src/components/layout/navbar.tsx` and the `template` / `Central` wordmark in `src/components/widgets/brand-text.tsx`: replace with the project title
-- `src/components/layout/site-footer.tsx`: replace the `'Built with templateCentral'` default with the project description
+- `src/components/layout/site-footer.tsx`: replace the `'Built with Protostar'` default with the project description
 - `src/pages/home.tsx`: replace the `"Vite + React Template"` heading with the project title
 - Write `README.md` (project name, one line on what it is, the `package.json` script commands); the docs check requires it
 

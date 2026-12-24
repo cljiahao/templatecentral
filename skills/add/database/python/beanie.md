@@ -1,6 +1,6 @@
 <!-- ref: add/database/python/beanie.md
      loaded-by: add/database/python.md → add/SKILL.md
-     prereq: Stack = FastAPI, DB = Beanie (MongoDB async ODM) — explicit opt-in only; the default MongoDB path is pymongo-async.md. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = FastAPI, DB = Beanie (MongoDB async ODM) — explicit opt-in only; the default MongoDB path is pymongo-async.md. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI + Beanie (MongoDB)
 
 ### B0. Opt-in gate — Beanie pins the project to Python 3.13
@@ -14,7 +14,7 @@ python -c "import json,urllib.request;print(json.load(urllib.request.urlopen('ht
 ```
 
 - **No longer excludes 3.14** → skip the pin (if that release is 3.x, raise B1's `<3` ceiling only after checking its breaking changes against this guide).
-- **Still `<3.14`** → confirm the trade-off with the user (3.13 gets security fixes until 2029-10), then pin: `ARG PYTHON=python:3.13.16-slim` in `Dockerfile`, `target-version = "py313"` in `pyproject.toml`, `"pythonVersion": "3.13"` in `pyrightconfig.json`, `python-version: "3.13"` in every setup-python step (`ci.yml`, and `mutation.yml` if present), `Python 3.13` in AGENTS.md `## Stack`; recreate the venv with `python3.13 -m venv .venv` and reinstall both requirements files. `ci.yml` is harness-seeded: recompute its `origin_hash` in `.claude/harness.json` (harness-kit-finalize.md Step E), and re-apply the pin if `templatecentral:migrate` re-syncs it. Revert to 3.14 once Beanie supports it.
+- **Still `<3.14`** → confirm the trade-off with the user (3.13 gets security fixes until 2029-10), then pin: `ARG PYTHON=python:3.13.16-slim` in `Dockerfile`, `target-version = "py313"` in `pyproject.toml`, `"pythonVersion": "3.13"` in `pyrightconfig.json`, `python-version: "3.13"` in every setup-python step (`ci.yml`, and `mutation.yml` if present), `Python 3.13` in AGENTS.md `## Stack`; recreate the venv with `python3.13 -m venv .venv` and reinstall both requirements files. `ci.yml` is harness-seeded: recompute its `origin_hash` in `.claude/harness.json` (harness-kit-finalize.md Step E), and re-apply the pin if `protostar:migrate` re-syncs it. Revert to 3.14 once Beanie supports it.
 
 ### B1. Install Dependencies
 
@@ -125,7 +125,7 @@ Documents are used directly (no session injection); construction and hashing liv
 
 **`src/api/schemas/response/user.py`** — no `hashed_password` field
 
-**`src/api/services/user_service.py`** — `core.security.hash_password` comes from `templatecentral:add` (auth); run it first. Without auth, create `src/core/security.py` from the password part of `<skill-dir>/auth/fastapi/template/src/core/security.py` (the `PasswordHasher`, `_VERIFY_ERRORS`, `hash_password` and `verify_password` definitions and their `argon2` imports; leave out the JWT code, which needs `SECRET_KEY`) and add `argon2-cffi` to `requirements.in`, then recompile with `uv pip compile requirements.in --universal --generate-hashes -o requirements.txt`.
+**`src/api/services/user_service.py`** — `core.security.hash_password` comes from `protostar:add` (auth); run it first. Without auth, create `src/core/security.py` from the password part of `<skill-dir>/auth/fastapi/template/src/core/security.py` (the `PasswordHasher`, `_VERIFY_ERRORS`, `hash_password` and `verify_password` definitions and their `argon2` imports; leave out the JWT code, which needs `SECRET_KEY`) and add `argon2-cffi` to `requirements.in`, then recompile with `uv pip compile requirements.in --universal --generate-hashes -o requirements.txt`.
 
 **`src/api/routers/users.py`** (register it in `src/api/routes.py` with a `USERS` tag). It has no auth of its own — keep it off deployed environments until Step D below (or your own guard) protects it:
 
@@ -168,7 +168,7 @@ async def create_user(payload: CreateUserRequest) -> UserResponse:
     return to_response(await user_service.create_user(payload))
 ```
 
-> **Unbounded query**: `User.find().to_list()` loads the whole collection — paginate for real use (`templatecentral:add` (pagination)).
+> **Unbounded query**: `User.find().to_list()` loads the whole collection — paginate for real use (`protostar:add` (pagination)).
 >
 > **Important**: never return raw Beanie documents — map to a Pydantic response schema (the return annotation) so fields like `hashed_password` never leak.
 
@@ -203,7 +203,7 @@ python -m pytest test/ -q
 
 ## Completing Auth Integration (Beanie)
 
-> **Only if `templatecentral:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
+> **Only if `protostar:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
 
 ### Step A — Update `src/models/user.py` and register it
 

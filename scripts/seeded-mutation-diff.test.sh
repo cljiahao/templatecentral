@@ -129,7 +129,7 @@ git -C "$D" commit -q -m base
 run "$D"
 check 0 "$EC" "no mutation config exits 0 ($OUT)"
 has "not set up" "$OUT" "the not-set-up line is printed"
-has "templatecentral:add mutation-testing" "$OUT" "the not-set-up line says how to add it"
+has "protostar:add mutation-testing" "$OUT" "the not-set-up line says how to add it"
 runci "$D"
 check 0 "$EC" "no mutation config exits 0 in CI"
 

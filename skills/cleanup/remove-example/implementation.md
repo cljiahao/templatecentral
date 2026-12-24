@@ -4,9 +4,9 @@
 
 # Remove Example Code
 
-Remove the example/demo code from a templateCentral-scaffolded project.
+Remove the example/demo code from a Protostar-scaffolded project.
 
-Needs the `<!-- protostar:` (older: `<!-- templateCentral:`) marker on line 1 of `AGENTS.md` (it names the stack; a marker lower in the file is ignored); without it, run `templatecentral:migrate` first and stop if still absent. When the script prints "No example code found — nothing to remove", stop and tell the user.
+Needs the `<!-- protostar:` (older: `<!-- templateCentral:`) marker on line 1 of `AGENTS.md` (it names the stack; a marker lower in the file is ignored); without it, run `protostar:migrate` first and stop if still absent. When the script prints "No example code found — nothing to remove", stop and tell the user.
 
 | Stack | Example code |
 |---|---|
@@ -28,7 +28,7 @@ What the script removes per stack is listed in `<skill-dir>/remove-example/<stac
 
 The script needs the scaffold's template tree beside the skill (`skills/scaffold/<stack>/template` in the same plugin): it proves every removed file and block against that copy. Without it the script fails closed and changes nothing. It is atomic: if a write fails halfway, or it is stopped by INT, TERM or HUP during the apply, it restores every file it already changed and exits 1 (130, 143 or 129 for a signal); if even the restore fails it prints `ROLLBACK INCOMPLETE` and the folder that keeps the original copies; a file whose mode was set is kept at that mode. A project seeded by an older plugin can differ from today's scaffold: the `BLOCK` output names both versions; compare each file, and do not `--force` a whole directory to get past it.
 
-> `src/features/auth/` is intentional scaffold code (auth context, `AuthProvider`, `ProtectedRoute`, `LoginCard`) — do **not** delete it. `templatecentral:add (auth)` replaces the dev stub with a real implementation.
+> `src/features/auth/` is intentional scaffold code (auth context, `AuthProvider`, `ProtectedRoute`, `LoginCard`) — do **not** delete it. `protostar:add (auth)` replaces the dev stub with a real implementation.
 
 ## Verify
 

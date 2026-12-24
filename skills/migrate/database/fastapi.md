@@ -1,6 +1,6 @@
 <!-- ref: migrate/database/fastapi.md
      loaded-by: migrate/SKILL.md
-     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 ## FastAPI Database Migration
 
 Moves SQLAlchemy password auth to AWS IAM auth. The app side is **config-only** (no schema or query changes). The Step 0 AWS prerequisites are not optional: without them connect fails with an opaque `PAM authentication failed`.

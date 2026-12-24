@@ -1,6 +1,6 @@
 <!-- ref: add/logging/vite-react.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified as Vite+React. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack identified as Vite+React. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Vite + React — Client-Side Logging
 
 **What already exists in the scaffold:**
@@ -10,7 +10,7 @@
 - `src/lib/errors/global-handlers.ts` — `registerGlobalErrorHandlers()` wiring `window.onerror` + `unhandledrejection`, registered in `main.tsx`. With the ErrorBoundary this covers render-phase and async/event/promise errors.
 - `src/lib/errors/index.ts` — barrel re-exporting `logError` and `registerGlobalErrorHandlers`
 
-> **Coverage rule (the client analogue of "wrap every route"):** every uncaught error must reach `logError`, and every API call should flow through one logged client (`src/lib/clients/`) rather than a raw `fetch`. The ErrorBoundary + global handlers cover the first; the second is `FetchClient`: backend calls go through `ApiClient` subclasses (`templatecentral:add (feature)`, `(pagination)`, `standards (validation-patterns)`, the batcher below) and external APIs through `FetchClient` subclasses (`templatecentral:add (integration)`). The one deliberate raw-`fetch` exception is the auth service's three session calls (`templatecentral:add (auth)`).
+> **Coverage rule (the client analogue of "wrap every route"):** every uncaught error must reach `logError`, and every API call should flow through one logged client (`src/lib/clients/`) rather than a raw `fetch`. The ErrorBoundary + global handlers cover the first; the second is `FetchClient`: backend calls go through `ApiClient` subclasses (`protostar:add (feature)`, `(pagination)`, `standards (validation-patterns)`, the batcher below) and external APIs through `FetchClient` subclasses (`protostar:add (integration)`). The one deliberate raw-`fetch` exception is the auth service's three session calls (`protostar:add (auth)`).
 
 > **Production upgrade path:** the vendor-free batcher below is the default. With a DSN, adopt **Sentry** (`@sentry/react`) — it installs the boundary and global handlers and adds symbolication, breadcrumbs, releases and PII scrubbing (`beforeSend`), superseding the manual handlers. OpenTelemetry's browser SDK is still experimental.
 
@@ -61,7 +61,7 @@ console.error(`${label}:`, {
 
 ### 3. Create `src/lib/logging/log-batcher.ts`
 
-Batched delivery to a backend `/logs` endpoint with console-JSON fallback in dev. The POST goes through `ApiClient` (`src/lib/clients/api-client.ts`, from `templatecentral:standards (full-stack-pairing)`), so it carries the session cookie and `X-CSRF-Token` once `templatecentral:add (auth)` is applied. **No paired backend** (no `api-client.ts`): drop `LogClient` and the `try` block in `flush()` and keep only the console line — logs stay local.
+Batched delivery to a backend `/logs` endpoint with console-JSON fallback in dev. The POST goes through `ApiClient` (`src/lib/clients/api-client.ts`, from `protostar:standards (full-stack-pairing)`), so it carries the session cookie and `X-CSRF-Token` once `protostar:add (auth)` is applied. **No paired backend** (no `api-client.ts`): drop `LogClient` and the `try` block in `flush()` and keep only the console line — logs stay local.
 
 The backend `/logs` endpoint receives attacker-controllable input: validate it with a strict schema (bounded array length and string sizes), rate-limit it, and log entries as structured fields — never interpolate them into a message string, or a crafted `label` with newlines forges log lines.
 

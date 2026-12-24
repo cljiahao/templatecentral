@@ -25,4 +25,4 @@ Search these places before creating a new helper.
 | Error handling | `src/common/filters/` |
 | Constants | `src/common/constants/` |
 | Config and env | `src/config/` |
-| Logging and HTTP client | none yet; `templatecentral:add` creates them in `src/common/` or `src/modules/` |
+| Logging and HTTP client | none yet; `protostar:add` creates them in `src/common/` or `src/modules/` |

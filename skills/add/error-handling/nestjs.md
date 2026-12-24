@@ -1,6 +1,6 @@
 <!-- ref: add/error-handling/nestjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## NestJS — Error Handling
 
 **1. Enhanced HTTP Exception Filter**

@@ -806,7 +806,7 @@ g_marker() {
   { echo '<!-- protostar: ../x@1 -->'; sed '1d' "$D/AGENTS.md"; } >"$D/AGENTS.new"; mv "$D/AGENTS.new" "$D/AGENTS.md"
   o=$(xr "$D")
   contains "a marker stack of ../x: refused" "naming a stack" "$o"
-  if mutant "$J" $'case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no protostar (or older templateCentral) marker naming a stack on line 1: run templatecentral:migrate first" ;; esac' ':'; then
+  if mutant "$J" $'case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no protostar (or older templateCentral) marker naming a stack on line 1: run protostar:migrate first" ;; esac' ':'; then
     absent "mutant without the stack allow-list lets ../x through" "naming a stack" "$(mx "$D")"
   fi
   o=$(xr /)
@@ -825,7 +825,7 @@ g_streams() {
   absent "a blocker: stdout holds no BLOCK line" "BLOCK" "$so"
   contains "a blocker: stderr holds the BLOCK line" "BLOCK  src/features/example/index.ts differs" "$se"
   contains "a blocker: stderr holds the summary" "1 blocker(s); nothing was changed" "$se"
-  contains "an older marker version: stderr holds the NOTE" "NOTE   the project marker says templateCentral 6.0.0, this plugin is unknown" "$se"
+  contains "an older marker version: stderr holds the NOTE" "NOTE   the project marker says Protostar 6.0.0, this plugin is unknown" "$se"
   absent "an older marker version: stdout holds no NOTE" "NOTE" "$so"
   mkplug "$J/same"; mkdir -p "$J/same/.claude-plugin"; printf '{"version": "6.0.0"}\n' >"$J/same/.claude-plugin/plugin.json"
   se=$(bash "$J/same/skills/cleanup/remove-example/remove-example.sh" "$D" --apply 2>&1 >/dev/null)

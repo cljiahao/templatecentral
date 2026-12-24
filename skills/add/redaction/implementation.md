@@ -1,11 +1,11 @@
 <!-- ref: add/redaction/implementation.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified; project already has the templateCentral harness seeded (scaffold or migrate). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack identified; project already has the Protostar harness seeded (scaffold or migrate). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 ## Step 0 — Verify context
 
 Confirm `.claude/settings.json` and `.claude/hooks/user-prompt-guard.cjs` (TS) or `.py` (FastAPI)
-exist — this extends the harness. If not, run `templatecentral:migrate` (Project-migration path) first, then re-check.
+exist — this extends the harness. If not, run `protostar:migrate` (Project-migration path) first, then re-check.
 
 ## Step 1 — Collect real values from the user
 
@@ -115,7 +115,7 @@ Tell the user (do not run it yourself — re-blessing is a human act, gated by `
 > `.claude/hooks/redact-sensitive-output.cjs` (or `.claude/hooks/redact_sensitive_output.py`) to
 > `harness.json`'s `seeded_files` so the redaction hook is itself drift-protected from here on.
 
-**Re-sync caveat:** `templatecentral:migrate`'s Phase 5d treats `.claude/hooks/*` as the enforcement
+**Re-sync caveat:** `protostar:migrate`'s Phase 5d treats `.claude/hooks/*` as the enforcement
 layer and overwrites it with canonical content, which silently removes the `user-prompt-guard` companion
 patch from Step 6 (`.claude/settings.json` is merged structurally, so the `PostToolUse` entry survives).
 After any harness re-sync, re-apply Step 6 and re-run Step 9.

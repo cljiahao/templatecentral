@@ -1,10 +1,10 @@
 <!-- ref: add/database/python.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified as FastAPI/Python. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack identified as FastAPI/Python. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 # Python Database Stack Router
 
-Migration intent ("migrate/upgrade to IAM") → stop and say "Run `templatecentral:migrate`."
+Migration intent ("migrate/upgrade to IAM") → stop and say "Run `protostar:migrate`."
 
 Ask *"SQL (PostgreSQL, MySQL, SQLite) or MongoDB?"* unless the user named a library.
 

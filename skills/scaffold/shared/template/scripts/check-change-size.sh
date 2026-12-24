@@ -21,7 +21,7 @@ die() {
   printf 'check-change-size: %s\n' "$1" >&2
   exit 2
 }
-. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-change-size: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-change-size: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null || { echo "check-change-size: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 # Prints the weight of a file of $1 bytes and $2 newline-counted lines: the larger of the line count and one line per 4 KB, rounded up.
@@ -144,7 +144,7 @@ done < "$tmp/untracked.z"
 # Seeded files left out: committed at HEAD, clean in the working tree, equal to their hash in the manifest. The rule lives in seeded-diff.sh, shared with check-comments.sh. Only a gate that sits in the repository it measures is asked.
 here=$(cd "$(dirname "$0")" && pwd) || die "cannot find the scripts folder"
 if [ "$(git -C "$here" rev-parse --show-toplevel 2> /dev/null)" = "$top" ]; then
-  [ -f "$here/seeded-diff.sh" ] || die "scripts/seeded-diff.sh is missing, so the seeded files cannot be told apart; restore it with templatecentral:migrate"
+  [ -f "$here/seeded-diff.sh" ] || die "scripts/seeded-diff.sh is missing, so the seeded files cannot be told apart; restore it with protostar:migrate"
   bash "$here/seeded-diff.sh" --seeded-head "$mb" > "$tmp/seeded.txt" 2> "$tmp/seeded.err" || die "cannot read the seeded file list: $(head -n 1 "$tmp/seeded.err")"
   if [ -s "$tmp/seeded.txt" ]; then
     git diff --name-only -z HEAD > "$tmp/dirty.z" 2> "$tmp/err.txt" || die "git diff failed: $(head -n 2 "$tmp/err.txt" | tr '\n' ' ')"

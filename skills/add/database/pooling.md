@@ -1,6 +1,6 @@
 <!-- ref: add/database/pooling.md
      loaded-by: add/database/python.md, add/database/typescript.md → add/SKILL.md
-     prereq: A SQL or MongoDB database guide ran and copied its template. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: A SQL or MongoDB database guide ran and copied its template. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 # Database Connection Pooling
 
 Run after the chosen database guide. The copied client or engine reads the settings below; add the block for your layer. Each template sets every value explicitly, and every value is a safe default, not a secret. FastAPI: a missing field is an `AttributeError` at import. NestJS: a missing `serviceConfig` key is a typecheck error. Next.js reads `process.env` at module load: an unset or blank variable uses the seeded value, and anything but a whole number, or a value below its minimum, throws naming the variable. Pool max and the timeouts must be at least 1; only the idle and minimum settings may be 0.

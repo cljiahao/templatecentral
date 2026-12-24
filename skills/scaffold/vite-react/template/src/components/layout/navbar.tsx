@@ -24,7 +24,7 @@ export function Navbar() {
     <header className="bg-card sticky top-0 z-50 w-full border-b">
       <div className="max-w-site flex-between mx-auto gap-4 px-6 py-4">
         <Link to={PAGE_ROUTES.HOME} className="text-xl font-bold tracking-tight">
-          templateCentral
+          Protostar
         </Link>
 
         <nav aria-label="Main" className="flex items-center gap-6">

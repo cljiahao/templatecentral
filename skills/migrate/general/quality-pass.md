@@ -1,6 +1,6 @@
 <!-- ref: migrate/general/quality-pass.md
      loaded-by: migrate/general/implementation.md → migrate/SKILL.md
-     prereq: The user said yes to the quality pass (`implementation.md`, "Quality pass (opt-in)"). Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: The user said yes to the quality pass (`implementation.md`, "Quality pass (opt-in)"). Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Quality pass (lint alignment, then fixes)
 

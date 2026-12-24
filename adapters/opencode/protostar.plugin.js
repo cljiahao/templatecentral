@@ -1,4 +1,4 @@
-// templatecentral.plugin.js — OpenCode shim over the tool-neutral guard core (adapters/shared/core.mjs).
+// protostar.plugin.js — OpenCode shim over the tool-neutral guard core (adapters/shared/core.mjs).
 // It maps OpenCode's tool args to the core's input and throws on a block; the rules live in the core.
 // Keep every helper UN-exported: OpenCode calls each named export as a plugin factory. Tool-arg key names
 // are read defensively because OpenCode's tool-arg shape can shift between versions.

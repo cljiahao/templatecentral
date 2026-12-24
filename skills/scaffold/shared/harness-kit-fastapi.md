@@ -1,6 +1,6 @@
 <!-- ref: scaffold/shared/harness-kit-fastapi.md
      loaded-by: scaffold/shared/harness-kit.md (index — catted together with it by scaffold/fastapi/source-files.md + migrate/general/phase-4-upgrade.md + migrate/general/phase-5-health-check.md) → scaffold/SKILL.md | migrate/SKILL.md
-     prereq: Stack identified as FastAPI; harness-kit.md (index + delta table) loaded. Do not invoke this file directly — it is loaded at runtime by the templatecentral:scaffold and templatecentral:migrate skills. -->
+     prereq: Stack identified as FastAPI; harness-kit.md (index + delta table) loaded. Do not invoke this file directly — it is loaded at runtime by the protostar:scaffold and protostar:migrate skills. -->
 
 # Shared Harness Kit — FastAPI
 

@@ -1,5 +1,5 @@
 ---
-name: templatecentral:scaffold
+name: protostar:scaffold
 description: Use when creating a new FastAPI, NestJS, Next.js, or Vite+React project from scratch.
 ---
 

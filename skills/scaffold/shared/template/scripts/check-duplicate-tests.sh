@@ -44,7 +44,7 @@ die() {
   printf 'check-duplicate-tests: %s\n' "$1" >&2
   exit 2
 }
-. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-duplicate-tests: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-duplicate-tests: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null || { echo "check-duplicate-tests: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 # 0 when the file has a line matching the pattern, 1 when none does, and a read error stops the run.

@@ -1,6 +1,6 @@
 <!-- ref: add/database/typescript/nextjs-drizzle.md
      loaded-by: add/database/typescript.md → add/SKILL.md
-     prereq: Stack = Next.js, ORM = Drizzle (SQL, standard auth). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = Next.js, ORM = Drizzle (SQL, standard auth). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Next.js + Drizzle (SQL)
 
 > **Pre-release notice**: Drizzle ORM v1 is still pre-release — pin the RC exactly. `drizzle-zod` is merged into `drizzle-orm/zod` — import from there, not the old `drizzle-zod` package.
@@ -90,7 +90,7 @@ pnpm db:migrate
 
 #### A9b. Persist better-auth sessions (only if `src/lib/auth.ts` exists)
 
-Without this, `templatecentral:add (auth)` keeps users and sessions in process memory. Drizzle v1 has no `relations()` export, so use the adapter's Relations v2 entry point (the default `better-auth/adapters/drizzle` entry generates v0.x `relations()` code that fails `tsc` and the build):
+Without this, `protostar:add (auth)` keeps users and sessions in process memory. Drizzle v1 has no `relations()` export, so use the adapter's Relations v2 entry point (the default `better-auth/adapters/drizzle` entry generates v0.x `relations()` code that fails `tsc` and the build):
 
 ```bash
 pnpm add @better-auth/drizzle-adapter
@@ -162,7 +162,7 @@ pnpm db:generate && pnpm build
 
 Confirm the migration file was generated and the build succeeds with no type errors.
 
-> High compliance later: `templatecentral:migrate` (database) switches to Kysely + AWS IAM.
+> High compliance later: `protostar:migrate` (database) switches to Kysely + AWS IAM.
 
 ---
 

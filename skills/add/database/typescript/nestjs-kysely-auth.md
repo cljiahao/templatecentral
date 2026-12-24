@@ -1,9 +1,9 @@
 <!-- ref: add/database/typescript/nestjs-kysely-auth.md
      loaded-by: add/database/typescript.md → add/SKILL.md
-     prereq: Stack = NestJS, ORM = Kysely, auth stubs from templatecentral:add (auth) present (`src/modules/auth/auth.service.ts` exists). Loaded alongside nestjs-kysely.md (B3 types + B6 migrations must exist). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = NestJS, ORM = Kysely, auth stubs from protostar:add (auth) present (`src/modules/auth/auth.service.ts` exists). Loaded alongside nestjs-kysely.md (B3 types + B6 migrations must exist). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Completing Auth Integration
 
-> **Only if `templatecentral:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
+> **Only if `protostar:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
 
 **Step A — Update `src/database/types.ts` and add migration**
 

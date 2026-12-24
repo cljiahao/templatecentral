@@ -21,19 +21,19 @@ d33f75d573493e46535431562a634bfc820abac99255296ca0d6bae19279dfef	skills/migrate/
 bcbe89886d774fd454e93e146887439679957c043fe6f3299cc2f9c8b4fb04d4	skills/migrate/database/nextjs.md	Step 9 — Update query code in API routes and Server Components	0	typescript
 12b299ca5b15aeca1eaf572325cb3821079f2699b4e71cd25c9bd8d80670c53d	skills/migrate/general/implementation.md	Phase 0 — Check for Version Upgrade (agent, autonomous)	0	-
 c82dbfb6467a146ff1602a4677806983cd8ec80a873be1842a4fa319b8f2f58f	skills/migrate/general/implementation.md	Phase 0 — Check for Version Upgrade (agent, autonomous)	1	-
-91bc9016639205da6f506418a78e409597e78434dcb172d97beec99552871cfa	skills/migrate/general/implementation.md	Phase 0 — Check for Version Upgrade (agent, autonomous)	2	-
+ac94d16458b8a3b31c4ebe648264296ed3bf5a497e82853bdc9ba680cd94d4aa	skills/migrate/general/implementation.md	Phase 0 — Check for Version Upgrade (agent, autonomous)	2	-
 5772859fc7ebeb1b4882819a62d1748e4f691122216a198dedacc1e59b590e24	skills/migrate/general/implementation.md	Phase 0 — Check for Version Upgrade (agent, autonomous)	3	-
 191264b140c96e5f745b5334a713313b474c4364cc159d89a89523d568886299	skills/migrate/general/implementation.md	Phase 0 — Check for Version Upgrade (agent, autonomous)	4	-
 7430ac98d01b9381257298a87503cd8795c21c639a15d6d0b8179829689de063	skills/migrate/general/implementation.md	Phase 0 — Check for Version Upgrade (agent, autonomous)	5	-
-663ebb926db15af8d25757c249e9eaf95ccb2c006405a645ba595f022115a3ea	skills/migrate/general/implementation.md	Phase 2 — Human Decision ⛔ GATE	0	-
-a4dd8d34b7ed32e1d474545e4d64c6b772bb50497597a3e5157a4356bfc7dae5	skills/migrate/general/implementation.md	If B — Light adoption	0	-
+08d320a9a37021950e3da410d0d162cf0d661fffa46c8dbd197cba0dbb1cd57d	skills/migrate/general/implementation.md	Phase 2 — Human Decision ⛔ GATE	0	-
+9354ff1cf727d7d7b632a0953aa0c1c6e53f1ef57b684f68c1cad07cc37450ba	skills/migrate/general/implementation.md	If B — Light adoption	0	-
 336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49	skills/migrate/general/phase-4-upgrade.md	Phase 4 — Upgrade to the current harness (agent, autonomous after Phase 0 gate)	0	-
 9927eac45673a62f7f33c93c76d097fc948dc4fb1a4c8a623f408163d093f838	skills/migrate/general/phase-4-upgrade.md	Phase 4 — Upgrade to the current harness (agent, autonomous after Phase 0 gate)	1	markdown
 1b14ad6ef54edfb3096e056a0dc82a51f8b6f6149e7c354bcfe5cb538911c89f	skills/migrate/general/phase-4-upgrade.md	Phase 4 — Upgrade to the current harness (agent, autonomous after Phase 0 gate)	2	markdown
-75f556216730f470df0a3cb1689b4cdad1b0244b4e4637889ccc50ed8ff62f3f	skills/migrate/general/phase-5-health-check.md	Phase 5 — Harness Health Check	0	-
-833e41fb33ccb9e5376c223820b72a1efdd811f3b4f7dcdc871d945f7d3b3495	skills/migrate/general/phase-5-health-check.md	Phase 5 — Harness Health Check	1	-
+f0b518e9f40df3cadca17331c9961ce664c1463407c7b4d586d803e479f412ad	skills/migrate/general/phase-5-health-check.md	Phase 5 — Harness Health Check	0	-
+4e1da98b5437fe53ed6d4a62b78218c2f4753441c8f23ed67d38e00b1880d4a4	skills/migrate/general/phase-5-health-check.md	Phase 5 — Harness Health Check	1	-
 3f61cb998b3b199a3b67a75501acab5af958b8f295acefa5191a60163d8294cf	skills/migrate/general/phase-5-health-check.md	Phase 5 — Harness Health Check	2	-
-acf2c690a5f8ebcac3c71120d662f16d2c27f17ddfddb79149c53c9cb1181430	skills/migrate/general/phase-5-health-check.md	Phase 5 — Harness Health Check	3	-
+a90b6efad810e25f8d885b141492cd4d6b24c89edf4104749a1baf79e5be3ddc	skills/migrate/general/phase-5-health-check.md	Phase 5 — Harness Health Check	3	-
 232db5f669db552d12f33370a158ec793cfd7c097e331b18d5f9f97f9c29bbe5	skills/migrate/nextjs-backend-extraction/common.md	Phase 1 — Assessment (autonomous)	0	-
 8d4b776c4204ad37ff9878e5a6bf488f67b39ece5c86aa28606b1264f8149be7	skills/migrate/nextjs-backend-extraction/common.md	Phase 10 — Verify (autonomous)	0	-
 1b060de4467b50c87e7ebfe427974a12f59e92a1a019c8f13f1bfa33c05282dd	skills/migrate/nextjs-backend-extraction/common.md	Phase 8 — Rewire Next.js Frontend (autonomous)	0	typescript

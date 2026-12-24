@@ -19,7 +19,7 @@ body:
     id: skill
     attributes:
       label: Affected skill
-      placeholder: "e.g. templatecentral:add (auth), scaffold/nestjs/source-files.md"
+      placeholder: "e.g. protostar:add (auth), scaffold/nestjs/source-files.md"
     validations:
       required: true
   - type: textarea
@@ -46,5 +46,5 @@ body:
   - type: input
     id: version
     attributes:
-      label: templatecentral version
+      label: Protostar version
       description: "The `version` in the installed plugin's `.claude-plugin/plugin.json` (or the Installed tab of `/plugin` in Claude Code)"

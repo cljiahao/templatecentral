@@ -24,7 +24,7 @@ server {
     # CSP baseline — tighten after analytics/auth are wired.
     add_header Content-Security-Policy "frame-ancestors ${TC_FRAME_ANCESTORS}; base-uri 'self'; object-src 'none'" always;
 
-    # Backend API: templatecentral:standards (full-stack-pairing) adds `location /api/` here —
+    # Backend API: protostar:standards (full-stack-pairing) adds `location /api/` here —
     # a same-origin proxy, required by cookie auth.
 
     location / {

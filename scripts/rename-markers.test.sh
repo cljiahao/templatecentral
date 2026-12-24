@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/rename-markers.test.sh — the markers and the waiting-file suffix written into users' projects that move from templatecentral to protostar.
+# scripts/rename-markers.test.sh — the markers and the waiting-file suffix written into users' projects that move to protostar.
 # Usage: bash scripts/rename-markers.test.sh   (needs the v8.1.0 tag: git fetch --tags)
 # Threat model: a project that uses an old and a new name side by side to lose user text, hide a waiting file, or have a refresh counted as complete when it is not. Probe letters follow the probe list in the PR body.
 # Allow-list: the two known forms of each name, matched exactly, and nothing else.
@@ -198,6 +198,72 @@ check 0 "$EC" "probe j: change-size passes ($(printf '%s' "$OUT" | tail -n 3))"
 refresh "$d"; check 0 "$EC" "probe g: a second refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
 trim "$d"; check 0 "$EC" "probe g: a second trim succeeds ($OUT)"
 check "" "$(git -C "$d" status --porcelain)" "probe g: a second run on the same version changes nothing"
+# ---- k: the owner's document: only known lines under the old plugin name change ----
+cp -R "$T/new" "$T/new1"
+cp -R "$T/new" "$T/new2"
+C=docs/CONSTITUTION.md
+export WAS=templatecentral
+WASP=templateCentral
+TPL1="$T/new1/skills/scaffold/shared/template-late/$C"
+# The "one" case has one old line only, whichever spelling the prose of the real template has.
+sed "s/Protostar skills, or any other guidance/$WASP skills, or any other guidance/" "$TPL1" > "$T/tpl1" && cp "$T/tpl1" "$TPL1"
+check 1 "$(grep -c "$WASP skills, or any other guidance" "$TPL1")" "probe k fixture: the one-line template holds the old prose"
+TPL2="$T/new2/skills/scaffold/shared/template-late/$C"
+# A later release renames the prose too: stand in for it, so both old spellings are exercised.
+sed 's/templateCentral skills, or any other guidance/Protostar skills, or any other guidance/' "$TPL2" > "$T/tpl2" && cp "$T/tpl2" "$TPL2"
+check 1 "$(grep -c 'Protostar skills, or any other guidance' "$TPL2")" "probe k fixture: the template holds the new prose"
+# project <name>: a copy of the filled 8.1.0 project that also names the old plugin in the owner's own text.
+project() {
+  d="$T/$1"; cp -R "$T/base" "$d"
+  perl -pi -e 's/Demo/the $ENV{WAS}:add users/ if !$done && /Demo/ && !/Demo App/ && ($done = 1)' "$d/$C"
+  printf '\nOwner: we still say templateCentral and %s:migrate here.\n' "$WAS" >> "$d/$C"
+  check 1 "$(grep -c "the $WAS:add users" "$d/$C")" "$1 fixture: a filled value names the old plugin"
+}
+# only_known <file> <out> [both]: the file with only the known template lines renamed (the prose one with "both"), every other byte kept.
+only_known() { BOTH="${3:-}" perl -pe 's/$ENV{WAS}:add auth`\) before the first/protostar:add auth`) before the first/; s/templateCentral skills, or any other guidance/Protostar skills, or any other guidance/ if $ENV{BOTH}' "$1" > "$2"; }
+for v in one both crlf; do
+  project "k-$v"
+  G="$T/new2/skills/migrate/general"; [ "$v" != one ] || G="$T/new1/skills/migrate/general"
+  if [ "$v" = crlf ]; then perl -pi -e 's/\n/\r\n/' "$d/$C"; perl -0pi -e 's/\r\n\z//' "$d/$C"; fi
+  chmod 600 "$d/$C"
+  commit_work "$d" owner
+  only_known "$d/$C" "$d.want" "$([ "$v" = one ] || echo both)"
+  check 1 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k $v fixture: a line waits to be renamed"
+  OUT=$(PATH=$RP bash "$G/harness-refresh.sh" "$d" 2>&1)
+  has "lines under the old plugin name" "$(printf '%s' "$OUT" | grep -F "$C")" "probe k $v: the plan line names the reason"
+  GEN=$G refresh "$d"; check 0 "$EC" "probe k $v: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
+  check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k $v: only the known lines changed"
+  check 600 "$(stat -f %Lp "$d/$C" 2> /dev/null || stat -c %a "$d/$C")" "probe k $v: the file mode is kept"
+  commit_work "$d" refresh
+  GEN=$G refresh "$d"; check 0 "$EC" "probe k $v: a second refresh succeeds"
+  check "" "$(git -C "$d" status --porcelain)" "probe k $v: a second refresh changes nothing"
+done
+# A template line the owner reworded is not known: the file waits for a merge.
+project k-edited
+perl -pi -e 's/before the first such route/before any such route/' "$d/$C"
+commit_work "$d" owner; cp "$d/$C" "$d.want"
+refresh "$d"; check 1 "$EC" "probe k edited: the refresh stays partial"
+check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k edited: the document is untouched"
+check 1 "$([ -f "$d/$C.protostar-new" ] && echo 1 || echo 0)" "probe k edited: the new version waits beside it"
+
+# The owner edits the document between the plan and the write: nothing is rewritten.
+project k-race
+commit_work "$d" owner; cp "$d/$C" "$d.want"; printf '# race\n' >> "$d.want"
+mkdir -p "$T/gitbin"
+REALGIT=$(command -v git)
+cat > "$T/gitbin/git" << EOF
+#!/usr/bin/env bash
+out=\$("$REALGIT" "\$@"); rc=\$?
+printf '%s\n' "\$out"
+case " \$* " in *" status "*) if [ ! -e "$T/raced" ]; then printf '# race\n' >> "$d/$C"; : > "$T/raced"; fi ;; esac
+exit \$rc
+EOF
+chmod +x "$T/gitbin/git"
+OUT=$(PATH="$T/gitbin:$RP" bash "$GEN/harness-refresh.sh" "$d" --apply 2>&1); EC=$?
+check 1 "$EC" "probe k race: the refresh stays partial"
+has "changed  $C since the plan; treated as MODIFIED" "$OUT" "probe k race: the change is reported"
+check 0 "$(cmp -s "$d/$C" "$d.want"; echo $?)" "probe k race: the owner's text is kept"
+
 # A newer version under the old name keeps its number.
 d="$T/floor"; cp -R "$T/base" "$d"
 sed '1s/@6\.0\.0 -->/@7.0.0 -->/' "$d/AGENTS.md" > "$d.agents" && cp "$d.agents" "$d/AGENTS.md"

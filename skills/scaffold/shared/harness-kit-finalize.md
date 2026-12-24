@@ -1,6 +1,6 @@
 <!-- ref: scaffold/shared/harness-kit-finalize.md
      loaded-by: scaffold/shared/harness-kit.md (index — catted together with it by scaffold/<stack>/source-files.md + migrate/general/phase-4-upgrade.md + migrate/general/phase-5-health-check.md) → scaffold/SKILL.md | migrate/SKILL.md
-     prereq: Stack identified; harness-kit.md (index + delta table), the stack's variant file, and harness-kit-enforcement.md loaded; Steps A–B5 done. Do not invoke this file directly — it is loaded at runtime by the templatecentral:scaffold and templatecentral:migrate skills. -->
+     prereq: Stack identified; harness-kit.md (index + delta table), the stack's variant file, and harness-kit-enforcement.md loaded; Steps A–B5 done. Do not invoke this file directly — it is loaded at runtime by the protostar:scaffold and protostar:migrate skills. -->
 
 # Shared Harness Kit — governance, manifest, and post-scaffold (Steps C–H)
 
@@ -44,7 +44,7 @@ TC_STACK=<stack> TC_PART=manifest TC_ADO_WIKI=<true|false> bash "<skill-dir>/sha
 
 ## Step E2. Base snapshot
 
-`TC_PART=finish` (Step G) mirrors every seeded file into `.claude/.harness-base/`, the as-seeded merge base `templatecentral:migrate` Phase 5 uses to 3-way-merge harness updates. Keep it tracked: it goes in with the first commit. A migration takes the snapshot at its own finish step (Phase 4 Step 4f-3), not earlier.
+`TC_PART=finish` (Step G) mirrors every seeded file into `.claude/.harness-base/`, the as-seeded merge base `protostar:migrate` Phase 5 uses to 3-way-merge harness updates. Keep it tracked: it goes in with the first commit. A migration takes the snapshot at its own finish step (Phase 4 Step 4f-3), not earlier.
 
 ---
 
@@ -91,7 +91,7 @@ TC_STACK=<stack> TC_PART=finish bash "<skill-dir>/shared/tc-copy.sh" "<target>"
 Then run these agent skills in order. They are **on by default** — skipping requires explicit user confirmation.
 
 1. the stack's check command (`pnpm build && pnpm check`; fastapi `ruff check src/ && python -m pyright src/`) — verify the scaffold compiles clean; on failure, fix what this change broke and report anything else as `file:line — message`
-2. the test utility — load it with: `cat "<skill-dir>/../test/SKILL.md"` — run the existing suite and confirm it passes. At scaffold time it writes no new tests and does not load `templatecentral:add (test)`: the template's tests already cover the copied code.
+2. the test utility — load it with: `cat "<skill-dir>/../test/SKILL.md"` — run the existing suite and confirm it passes. At scaffold time it writes no new tests and does not load `protostar:add (test)`: the template's tests already cover the copied code.
 3. the review utility (update operation) — load it with: `cat "<skill-dir>/../review/SKILL.md"` — freshen any deps that have newer compatible versions
 4. the review utility — load it with: `cat "<skill-dir>/../review/SKILL.md"` — review only the files the agent edited by hand during the scaffold: the stack guide's Step 1 and Step 2 edits (project name, branding, settings), the filled-in `docs/CONSTITUTION.md` and the project docs (README, `docs/architecture.md`, boundary READMEs). The copied templates are not in scope; they are reviewed when the plugin is released. The project has no commit yet, so this review writes no `.claude/review-baseline.md`; the first review after the project's first commit writes it.
 

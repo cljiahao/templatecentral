@@ -1,6 +1,6 @@
 <!-- ref: add/test/nextjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = Next.js. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = Next.js. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Next.js
 
 Tests for Next.js API route handlers only — not frontend components.
@@ -10,7 +10,7 @@ Tests for Next.js API route handlers only — not frontend components.
 ### Steps
 
 **Context check:** Confirm `src/app/api/` contains at least one `.ts` route handler file. If not, stop and tell the user: "No API routes found. Run
-`templatecentral:add` (api-route) first, then return here."
+`protostar:add` (api-route) first, then return here."
 
 ### Test Structure
 

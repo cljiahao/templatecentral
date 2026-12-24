@@ -1,6 +1,6 @@
 <!-- ref: add/database/python/pymongo-async.md
      loaded-by: add/database/python.md → add/SKILL.md
-     prereq: Stack = FastAPI, DB = MongoDB via PyMongo's native async driver (default MongoDB path). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = FastAPI, DB = MongoDB via PyMongo's native async driver (default MongoDB path). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI + MongoDB (PyMongo async)
 
 PyMongo's `AsyncMongoClient` with Pydantic models and a thin repository layer — no ODM, so the project stays on Python 3.14. Auth-stub completion is the sibling add-on `pymongo-async-auth.md`.
@@ -13,7 +13,7 @@ Add to `requirements.in`, then recompile with `uv pip compile requirements.in --
 pymongo>=4.19.0
 ```
 
-`email-validator` is also needed for `EmailStr` — skip if `templatecentral:add` (auth) already added it.
+`email-validator` is also needed for `EmailStr` — skip if `protostar:add` (auth) already added it.
 
 ### M2. Add Configuration
 
@@ -62,7 +62,7 @@ Create the `api/repositories/` directory (with an empty `__init__.py`) if it doe
 
 ### M6. Wire into FastAPI Lifespan
 
-Update **`src/app.py`** — if a lifespan already exists (e.g. from `templatecentral:add` (logging)), merge these calls into it:
+Update **`src/app.py`** — if a lifespan already exists (e.g. from `protostar:add` (logging)), merge these calls into it:
 
 ```python
 from collections.abc import AsyncIterator
@@ -95,7 +95,7 @@ app = FastAPI(lifespan=lifespan, title=common_settings.PROJECT_NAME, ...)
 
 **`src/api/services/user_service.py`**
 
-`core.security.hash_password` comes from `templatecentral:add` (auth); run it first. Without auth, create `src/core/security.py` from the password part of `<skill-dir>/auth/fastapi/template/src/core/security.py` (the `PasswordHasher`, `_VERIFY_ERRORS`, `hash_password` and `verify_password` definitions and their `argon2` imports; leave out the JWT code, which needs `SECRET_KEY`) and add `argon2-cffi` to `requirements.in`, then recompile with `uv pip compile requirements.in --universal --generate-hashes -o requirements.txt`.
+`core.security.hash_password` comes from `protostar:add` (auth); run it first. Without auth, create `src/core/security.py` from the password part of `<skill-dir>/auth/fastapi/template/src/core/security.py` (the `PasswordHasher`, `_VERIFY_ERRORS`, `hash_password` and `verify_password` definitions and their `argon2` imports; leave out the JWT code, which needs `SECRET_KEY`) and add `argon2-cffi` to `requirements.in`, then recompile with `uv pip compile requirements.in --universal --generate-hashes -o requirements.txt`.
 
 **`src/api/routers/users.py`** (register it in `src/api/routes.py` and add a `USERS` tag to `APITags`). It has no auth of its own — keep it off any deployed environment until `pymongo-async-auth.md` Step C (or your own guard) protects it:
 
@@ -164,7 +164,7 @@ volumes:
 
 The `integration` marker is already registered in `pyproject.toml`.
 
-**`test/conftest.py`** — seed placeholder settings (CI has no `src/.env`) and build the client without `with` so unit tests never connect. Merge, keeping existing seeding and fixtures (`SECRET_KEY` and `auth_headers` from `templatecentral:add` (auth)):
+**`test/conftest.py`** — seed placeholder settings (CI has no `src/.env`) and build the client without `with` so unit tests never connect. Merge, keeping existing seeding and fixtures (`SECRET_KEY` and `auth_headers` from `protostar:add` (auth)):
 
 ```python
 """Root conftest — shared fixtures available to all tests."""
@@ -212,6 +212,6 @@ Confirm all tests pass and the integration tests ran (not skipped).
 
 - Never add Motor (deprecated) or mongomock (no async PyMongo support).
 - Never pass request dicts or query params into Mongo filters or update documents — typed scalars and `updatable_fields` only.
-- Every list query is bounded (`find_many` clamps to `MAX_PAGE_SIZE`); paginate further with `templatecentral:add` (pagination).
+- Every list query is bounded (`find_many` clamps to `MAX_PAGE_SIZE`); paginate further with `protostar:add` (pagination).
 - Create indexes in the lifespan (idempotent); uniqueness lives in the index, not in a find-then-insert check.
 - Never return domain models directly — always a `response_model` schema without `hashed_password` (`model_validate(..., from_attributes=True)` copies only its declared fields).

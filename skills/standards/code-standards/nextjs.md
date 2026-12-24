@@ -1,6 +1,6 @@
 <!-- ref: standards/code-standards/nextjs.md
      loaded-by: standards/SKILL.md
-     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 ## Next.js
 
 ### File Naming
@@ -72,7 +72,7 @@ Targets on new code, the SonarQube default gate: cognitive complexity 15, duplic
 **Environment Variables**
 - Server secrets: `process.env.SECRET_NAME`; a `NEXT_PUBLIC_` prefix ships the value to every browser, so never use it for secrets
 
-**Auth & Route Protection** (after `templatecentral:add` (auth) is run)
+**Auth & Route Protection** (after `protostar:add` (auth) is run)
 - `proxy.ts` answers unauthorized requests with `new Response(null, { status: 401 })`, not JSON (a JSON body discloses information)
 - API routes independently call `auth.api.getSession()` — defense in depth
 

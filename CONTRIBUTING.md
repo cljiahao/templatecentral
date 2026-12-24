@@ -1,13 +1,13 @@
-# Contributing to templatecentral
+# Contributing to Protostar
 
-Thanks for helping improve templatecentral. Contributions of all kinds are welcome — new skills, bug fixes, documentation improvements, and new stacks.
+Thanks for helping improve Protostar. Contributions of all kinds are welcome — new skills, bug fixes, documentation improvements, and new stacks.
 
 ## What to Work On
 
 Check [Issues](https://github.com/cljiahao/templatecentral/issues) for open tasks. Good first contributions:
 
 - **Skill improvements** — accuracy fixes, version bumps, missing edge cases
-- **New capability reference files** — coverage gaps within an existing stack (added under `templatecentral:add`, not as standalone skills)
+- **New capability reference files** — coverage gaps within an existing stack (added under `protostar:add`, not as standalone skills)
 - **New stacks** — if you know a stack well and can write a complete scaffold skill
 
 ## Adding or Modifying a Skill
@@ -20,7 +20,7 @@ Required YAML frontmatter in every `SKILL.md`:
 
 ```markdown
 ---
-name: templatecentral:<category>
+name: protostar:<category>
 description: Use when... (one sentence, ≤150 chars)
 ---
 ```

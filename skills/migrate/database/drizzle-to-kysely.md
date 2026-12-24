@@ -1,6 +1,6 @@
 <!-- ref: migrate/database/drizzle-to-kysely.md
      loaded-by: migrate/database/nestjs.md + migrate/database/nextjs.md → migrate/SKILL.md
-     prereq: Drizzle → Kysely migration shared steps. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Drizzle → Kysely migration shared steps. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 ## Shared Steps — Drizzle to Kysely Migration
 

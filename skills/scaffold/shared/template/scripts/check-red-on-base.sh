@@ -24,7 +24,7 @@ case "$stack" in
   ts | py) ;;
   *) die "usage: check-red-on-base.sh <ts|py> [base-branch]" ;;
 esac
-. "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
+. "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate"
 
 git rev-parse --git-dir > /dev/null 2>&1 || die "not a git repository, so there is no base to check against"
 top=$(git rev-parse --show-toplevel 2> /dev/null) || die "cannot find the top of the repository"
