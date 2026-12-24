@@ -32,7 +32,7 @@ GEN="$T/plug/skills/migrate/general"
 : >"$GEN/pristine-hashes.txt"
 run() { local d=$1; shift; PATH="$RUNPATH" bash "$GEN/harness-refresh.sh" "$d" "$@" 2>&1; }
 PLUGVER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -1)
-recorded() { sed -n 's/.*"templatecentral_version": *"\([^"]*\)".*/\1/p' "$1/.claude/harness.json" | head -1; }
+recorded() { sed -n 's/.*"protostar_version": *"\([^"]*\)".*/\1/p' "$1/.claude/harness.json" | head -1; }
 commit() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2" >/dev/null 2>&1; true); }
 
 # seed <dir>: a nestjs project adopted at route adopt, committed, the project title filled in and the recorded version old
@@ -57,7 +57,7 @@ old_constitution() {
   h=$(awk 'NR != 5' "$d/docs/CONSTITUTION.md" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)
   printf '%s\t%s\t%s\t%s\n' "$h" 0.0.9 docs/CONSTITUTION.md masked >>"$GEN/pristine-hashes.txt"
 }
-set_old_version() { sed -i.bak 's/"templatecentral_version": *"[^"]*"/"templatecentral_version": "0.0.9"/' "$1/.claude/harness.json" && rm -f "$1/.claude/harness.json.bak"; }
+set_old_version() { sed -i.bak 's/"protostar_version": *"[^"]*"/"protostar_version": "0.0.9"/' "$1/.claude/harness.json" && rm -f "$1/.claude/harness.json.bak"; }
 
 echo "== H1 an unedited adopted project converges in two runs"
 seed "$T/h1" || exit 1

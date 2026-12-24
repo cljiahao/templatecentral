@@ -1061,7 +1061,7 @@ commit_all "$d" topic
 gate_diff "$d"
 check 2 "$EC" "no key, no origin/HEAD, base chore/x: fails closed ($OUT)"
 has "no remote base branch is readable" "$OUT" "no key: the refusal says no base branch is readable"
-has "git config templatecentral.base origin/<branch>" "$OUT" "no key: the refusal keeps the hint"
+has "git config protostar.base origin/<branch>" "$OUT" "no key: the refusal keeps the hint"
 (cd "$d" && "${GIT[@]}" config templatecentral.base origin/chore/x)
 gate_diff "$d"
 check 0 "$EC" "templatecentral.base=origin/chore/x: the gate passes against it, the old violation is not judged ($OUT)"

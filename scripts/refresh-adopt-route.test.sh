@@ -234,20 +234,20 @@ eq "$h0" "$(sha "$T/nn/package.json")" "node absent: package.json untouched"
 echo "== the base config: written once, only after a clean apply, and only from origin/HEAD"
 # nobase <dir>: a committed project whose only local branch is dev, so there is no local main
 nobase() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm nb >/dev/null 2>&1; git branch -m dev); }
-basecfg() { git -C "$1" config --get templatecentral.base 2>/dev/null || echo unset; }
+basecfg() { git -C "$1" config --get protostar.base 2>/dev/null || echo unset; }
 seed "$T/bc1" nestjs adopt; nobase "$T/bc1"
 (cd "$T/bc1" && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main)
 out=$(run "$T/bc1" --apply)
 eq "origin/main" "$(basecfg "$T/bc1")" "base config: origin/HEAD = origin/main is written (no local main)"
-contains "base config: the write is announced" "git config templatecentral.base = origin/main" "$out"
-git -C "$T/bc1" config templatecentral.base origin/mine
+contains "base config: the write is announced" "git config protostar.base = origin/main" "$out"
+git -C "$T/bc1" config protostar.base origin/mine
 out=$(run "$T/bc1" --apply --allow-dirty)
 eq "origin/mine" "$(basecfg "$T/bc1")" "base config: a later apply does not rewrite a value that is set"
-absent "base config: a later apply does not announce a write" "git config templatecentral.base =" "$out"
+absent "base config: a later apply does not announce a write" "git config protostar.base =" "$out"
 seed "$T/bc2" nestjs adopt; nobase "$T/bc2"
 out=$(run "$T/bc2" --apply)
 eq "unset" "$(basecfg "$T/bc2")" "base config: no origin/HEAD writes nothing"
-contains "base config: the NOTE prints the exact command" "git config templatecentral.base origin/<default-branch>" "$out"
+contains "base config: the NOTE prints the exact command" "git config protostar.base origin/<default-branch>" "$out"
 seed "$T/bc3" nestjs adopt
 printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"}\n}\n' >"$T/bc3/package.json"; nobase "$T/bc3"
 (cd "$T/bc3" && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main)
@@ -1050,7 +1050,7 @@ printf '// the project own coverage floor\nexport default {};\n' >"$T/f8/vitest.
 rm -f "$T/f8/.claude/harness.json"
 TC_ROUTE=adopt TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/f8" >"$T/f8.out" 2>&1
 eq "0" "$(grep -c '"refresh": "partial"' "$T/f8/.claude/harness.json")" "own vitest config: the manifest is not partial"
-eq "0" "$(grep -c '"templatecentral_version": "0.0.0"' "$T/f8/.claude/harness.json")" "own vitest config: the version is not 0.0.0"
+eq "0" "$(grep -c '"protostar_version": "0.0.0"' "$T/f8/.claude/harness.json")" "own vitest config: the version is not 0.0.0"
 eq "0" "$(grep -c 'NOT RECORDED AS CURRENT: vitest' "$T/f8.out")" "own vitest config: no NOT RECORDED line"
 eq "$(sha "$ROOT/skills/scaffold/nestjs/template/vitest.config.mts")" "$(sed -n 's/.*"vitest.config.mts": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$T/f8/.claude/harness.json")" "own vitest config: the recorded hash is the template hash"
 # the same for the other exempt configs: vitest.config.ts (nextjs) and vite.config.ts (vite-react)

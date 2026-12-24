@@ -379,7 +379,7 @@ PY
 }
 commit() { (cd "$1" && git add -A && git -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -qm "$2"); }
 CURVER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -n 1)
-verof() { tr -d '\r\n' <"$1/.claude/harness.json" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'; }
+verof() { tr -d '\r\n' <"$1/.claude/harness.json" | sed -n 's/.*"protostar_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'; }
 
 if shard_run "classify-apply"; then
 bash "$SCRIPT" >/dev/null 2>&1; check "no arguments exits 2" 2 $?
@@ -810,11 +810,11 @@ setver_stale() { python3 - "$1/.claude/harness.json" <<'PY'
 import json, sys
 import oneline
 j = json.load(open(sys.argv[1]))
-j["templatecentral_version"] = "0.0.1"
+j["protostar_version"] = "0.0.1"
 oneline.dump(j, sys.argv[1])
 PY
 }
-recver() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['templatecentral_version'])" "$1/.claude/harness.json"; }
+recver() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['protostar_version'])" "$1/.claude/harness.json"; }
 seed "$T/vc" nestjs
 age "$T/vc" .claude/hooks/stop-checks.sh
 setver_stale "$T/vc"
@@ -958,7 +958,7 @@ age "$T/m2-bl" scripts/test-budget.sh
 python3 - "$T/m2-bl/.claude/harness.json" <<'PY'
 import json, sys
 j = json.load(open(sys.argv[1]))
-j["templatecentral_version"] = "6.0.3"
+j["protostar_version"] = "6.0.3"
 j["seeded_files"] = {k: {"path": v["path"], "origin_hash": v["origin_hash"]} for k, v in j["seeded_files"].items()}
 json.dump(j, open(sys.argv[1], "w"), indent=2)
 PY
@@ -1045,7 +1045,7 @@ seed "$T/m2-pt" nestjs
 age "$T/m2-pt" scripts/test-budget.sh
 age "$T/m2-pt" docs/harness.md
 printf '# local edit\n' >>"$T/m2-pt/docs/harness.md"
-sed -i.bak 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "7.0.0"/' "$T/m2-pt/.claude/harness.json"; rm -f "$T/m2-pt/.claude/harness.json.bak"
+sed -i.bak 's/"protostar_version": "[^"]*"/"protostar_version": "7.0.0"/' "$T/m2-pt/.claude/harness.json"; rm -f "$T/m2-pt/.claude/harness.json.bak"
 commit "$T/m2-pt" partial
 out=$(run "$T/m2-pt" --apply); rc=$?
 check "partial: apply exits 1 (a file waits for a merge)" 1 $rc
@@ -1068,7 +1068,7 @@ check "partial then merged: marker cleared" 0 "$(grep -c '"refresh"' "$T/m2-pt/.
 # control: a fully clean refresh from an older version stamps the current one, no marker
 seed "$T/m2-cl" nestjs
 age "$T/m2-cl" scripts/test-budget.sh
-sed -i.bak 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "7.0.0"/' "$T/m2-cl/.claude/harness.json"; rm -f "$T/m2-cl/.claude/harness.json.bak"
+sed -i.bak 's/"protostar_version": "[^"]*"/"protostar_version": "7.0.0"/' "$T/m2-cl/.claude/harness.json"; rm -f "$T/m2-cl/.claude/harness.json.bak"
 commit "$T/m2-cl" clean
 out=$(run "$T/m2-cl" --apply); rc=$?
 check "control: clean refresh exits 0" 0 $rc
@@ -1083,7 +1083,7 @@ out=$(run "$T/m2-ws"); contains "current stamp, files waiting: reported as PARTI
 # TC_PART=manifest recovery keeps the old version and marks the record partial; the same version leaves no mark
 seed "$T/m2-rc" nestjs
 mv "$T/m2-rc/.claude/harness.json" "$T/m2-rc/.claude/harness.json.bak"
-sed -i.x 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "7.0.0"/' "$T/m2-rc/.claude/harness.json.bak"; rm -f "$T/m2-rc/.claude/harness.json.bak.x" "$T/m2-rc/.claude/seeded-paths.txt"
+sed -i.x 's/"protostar_version": "[^"]*"/"protostar_version": "7.0.0"/' "$T/m2-rc/.claude/harness.json.bak"; rm -f "$T/m2-rc/.claude/harness.json.bak.x" "$T/m2-rc/.claude/seeded-paths.txt"
 TC_STACK=nestjs TC_PART=manifest bash "$COPY" "$T/m2-rc" >/dev/null 2>&1; rc=$?
 check "recovery from an older .bak: exits 0" 0 $rc
 check "recovery keeps the old version" "7.0.0" "$(verof "$T/m2-rc")"
@@ -1172,7 +1172,7 @@ fi # shard-end pristine-manifest
 if shard_run "recovery"; then
 # the record describes exactly what is on disk.
 recof() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]+'/.claude/harness.json'))['seeded_files'][sys.argv[2]]['origin_hash'])" "$1" "$2"; }
-setver() { sed -i.bak 's/"templatecentral_version": "[^"]*"/"templatecentral_version": "'"$2"'"/' "$1/.claude/harness.json"; rm -f "$1/.claude/harness.json.bak"; }
+setver() { sed -i.bak 's/"protostar_version": "[^"]*"/"protostar_version": "'"$2"'"/' "$1/.claude/harness.json"; rm -f "$1/.claude/harness.json.bak"; }
 # every file is at its templates but the record names an older version: reported behind, and --apply stamps the current one
 echo "case: older recorded version, nothing open"
 seed "$T/m2-sv" nestjs
