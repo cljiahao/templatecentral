@@ -244,6 +244,23 @@ run "$T/bl_rebase"
 check 1 "$EC" "baseline: the rebaseline output is still flagged ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'the baseline grew')" "baseline: rebaseline names the growth"
 
+# The first line is compared byte for byte, as gate-baseline.sh validate compares it: a carriage return after either header is refused, an LF line passes.
+for name in protostar templatecentral; do
+  h="# $name gate baseline v3"
+  mkb "bl_eol_$name"; git -C "$T/bl_eol_$name" checkout -q main
+  sed -i.b "1s/.*/$h/" "$T/bl_eol_$name/.claude/gate-baseline.txt"; rm "$T/bl_eol_$name/.claude/gate-baseline.txt.b"
+  git -C "$T/bl_eol_$name" commit -q --allow-empty -am hdr; git -C "$T/bl_eol_$name" checkout -q feat; git -C "$T/bl_eol_$name" merge -q --ff-only main
+  run "$T/bl_eol_$name"
+  check 0 "$EC" "baseline $name header with LF passes ($OUT)"
+  (cd "$T/bl_eol_$name" && bash "$SEED/gate-baseline.sh" -C . validate > /dev/null 2>&1)
+  check 0 "$?" "baseline $name header with LF validates"
+  edit "$T/bl_eol_$name" sed -i.b "1s/\$/$(printf '\r')/" .claude/gate-baseline.txt
+  run "$T/bl_eol_$name"
+  check 1 "$EC" "baseline $name header followed by CR is refused by the ratchet ($OUT)"
+  (cd "$T/bl_eol_$name" && bash "$SEED/gate-baseline.sh" -C . validate > /dev/null 2>&1)
+  check 1 "$?" "baseline $name header followed by CR is refused by validate"
+done
+
 # Case-variant names: every path compare is case-insensitive. The variants are added through git plumbing, so a case-insensitive checkout cannot fold them into the exact name.
 addpath() { local w=$1 path=$2 content=$3 h; h=$(printf '%s' "$content" | git -C "$w" hash-object -w --stdin) && git -C "$w" update-index --add --cacheinfo "100644,$h,$path"; }
 # plumb <repo> <path> <content>: commit one path through the index, then sync the work tree to the commit.

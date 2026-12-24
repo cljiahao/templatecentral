@@ -890,5 +890,23 @@ check 0 "$EC" "R3f: globalIgnores() still baselines its entry ($OUT)"
 rb 'printf "[tool.ruff.lint]\nexclude = [\n  \"gen\", # why\n]\n" > pyproject.toml' r3g gen
 check 0 "$EC" "R3g: a multi-line exclude in a ruff table still baselines its entry ($OUT)"
 
+# manifest_field reads a key only at the top level of the object.
+# mf <manifest-text> <key>: sets OUT and EC. Callers put the text in a variable first: bash 3.2 brace-expands a quoted command substitution that holds braces.
+mf() { OUT=$(bash -c '. "$1/lib.sh" && manifest_field "$2" "$3"' _ "$SEED" "$1" "$2" 2>&1); EC=$?; }
+for key in protostar_version templatecentral_version route; do
+  mf "\"$key\": \"9.9.9\"," "$key"
+  check 0 "$EC" "a bare $key line with no outer braces is still read ($OUT)"
+  t=$(printf '{\n  "%s": "9.9.9",\n  "stack": "nextjs"\n}' "$key"); mf "$t" "$key"
+  check 0 "$EC" "top-level $key is read"; check 9.9.9 "$OUT" "top-level $key value"
+  t=$(printf '{\n  "note": "a } { [ \\" brace",\n  "list": [\n    "x"\n  ],\n  "files": {\n    "a": { "b": "c" }\n  },\n  "%s": "9.9.9"\n}' "$key"); mf "$t" "$key"
+  check 0 "$EC" "top-level $key is read after nested values and braces in a string ($OUT)"
+  t=$(printf '{\n  "files": {\n    "%s": "9.9.9"\n  }\n}' "$key"); mf "$t" "$key"
+  check 1 "$EC" "a $key nested in an object is refused ($OUT)"
+  t=$(printf '{\n  "files": [\n    {\n      "%s": "9.9.9"\n    }\n  ]\n}' "$key"); mf "$t" "$key"
+  check 1 "$EC" "a $key nested in an array is refused ($OUT)"
+  t=$(printf '{\n  "%s": "9.9.9",\n  "files": {\n    "%s": "9.9.9"\n  }\n}' "$key" "$key"); mf "$t" "$key"
+  check 1 "$EC" "a $key both nested and at the top is refused ($OUT)"
+done
+
 if [ "$FAIL" -ne 0 ]; then echo "adoption-bootstrap.test.sh: $FAIL failed, $PASS passed"; exit 1; fi
 echo "adoption-bootstrap.test.sh: $PASS passed"
