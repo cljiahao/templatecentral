@@ -4,7 +4,8 @@
 # One line per file shipped by a released version: <sha256><TAB><version><TAB><project path>.
 # harness-refresh.sh treats a project file as pristine only when its hash is on this list, so a file seeded by a released version
 # can be replaced and every other file is kept. Source: template.manifest and the files it names, read from every git tag vN.N.N.
-# A tag without a template.manifest (before 7.0.0) shipped its seeded files as code blocks in skills/scaffold/shared/harness-kit*.md: the first fenced block after a **`path`** line is that path's body, and every such body is listed like a manifest file (one row per distinct body, so each stack's variant is covered). harness.json is never listed.
+# A tag without a template.manifest (before 7.0.0) shipped its seeded files as code blocks in the scaffold docs: the first fenced block after a **`path`** or ### `path` line is that path's body, and every such body is listed like a manifest file (one row per distinct body, so each stack's variant is covered). harness-kit*.md names only seeded files, so each of its **`path`** blocks counts; its headings and every other doc under skills/scaffold also hold app source, so only a path a refresh can plan counts there. harness.json is never listed.
+# A file that harness-refresh.sh plans from a stack's own template tree (STACK_OWNED) is listed from every release that shipped it, as a file or as a doc block.
 # Retired files: a path with a "-" row in the hand-written part of superseded-seeded.txt is retired. Every body of it that any tag shipped is written as a "-" row between the BEGIN/END generated markers in that file, so harness-refresh.sh removes the file whatever release seeded it. --check fails when those rows are out of date.
 # A file that carries a __TC_ placeholder is listed as a fourth-column "masked" row: the hash of the template with its __TC_ lines removed. harness-refresh.sh uses it to prove the project's text is unedited release text, apart from the placeholder values it filled in.
 # A retired file (a "-" row in superseded-seeded.txt) is left out too: that list removes it, so a pristine row would never be read.
@@ -33,6 +34,9 @@ SHARED=skills/scaffold/shared
 # The destination is the manifest path minus its tree, as in both of them.
 TREES="template template-ts template-py template-settings-ts template-settings-py template-late template-ci/github-ts template-ci/github-py template-ci/azure template-ci/azure-ts template-ci/azure-py"
 
+# Files harness-refresh.sh adds to its plan from a stack's template tree, as <stack>/<project path>. pristine-history.test.sh fails when the refresh plans a path that has no row.
+STACK_OWNED="nextjs/scripts/check-route-logging.mjs"
+
 # The stacks a template is stripped for, the same list strip-stack-blocks.sh accepts. Every stripped form a project can hold is pristine.
 STACKS="nestjs nextjs vite-react fastapi"
 # The strip tc-copy.sh runs, taken from this checkout: a tag's file without tc markers passes through unchanged, so old tags are unaffected.
@@ -40,17 +44,36 @@ STRIP=$REPO/$SHARED/strip-stack-blocks.sh
 [ -f "$STRIP" ] || die "strip-stack-blocks.sh is missing at $STRIP"
 
 TMP=$(mktemp "${TMPDIR:-/tmp}/pristine.XXXXXX") || die "cannot create a temp file"
-trap 'rm -f "$TMP" "$TMP.sup" "$TMP.hand" "$TMP.retired" "$TMP.gen" "$TMP.supout" "$TMP.out" "$TMP.all" "$TMP.dests" "$TMP.src" "$TMP.strip" "$TMP.failed" "$TMP.blk"' EXIT
+trap 'rm -f "$TMP" "$TMP.plan" "$TMP.sup" "$TMP.hand" "$TMP.retired" "$TMP.gen" "$TMP.supout" "$TMP.out" "$TMP.all" "$TMP.dests" "$TMP.src" "$TMP.strip" "$TMP.failed" "$TMP.blk"' EXIT
+
+# Every path a refresh of this checkout can plan: the manifest's destinations and the stack-owned files.
+{
+  [ ! -f "$REPO/$SHARED/template.manifest" ] || awk -v sel="$TREES" '
+    BEGIN { n = split(sel, s, " ") }
+    /^#/ || NF == 0 { next }
+    { for (i = 1; i <= n; i++) if (index($1, s[i] "/") == 1) { p = substr($1, length(s[i]) + 2); sub(/[.]tmpl$/, "", p); print p; next } }
+  ' "$REPO/$SHARED/template.manifest"
+  for f in $STACK_OWNED; do printf '%s\n' "${f#*/}"; done
+} >"$TMP.plan"
 
 # Release order (5.2.0 before 5.10.0), so the earliest version that shipped a body is the one a row names.
 HASHCMD="sha256sum"; command -v shasum >/dev/null 2>&1 && HASHCMD="shasum -a 256"
 for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort -t. -k1.2,1n -k2,2n -k3,3n); do
   ver=${tag#v}
+  for f in $STACK_OWNED; do
+    path=skills/scaffold/${f%%/*}/template/${f#*/}
+    git -C "$REPO" cat-file -e "$tag:$path" 2>/dev/null || continue
+    git -C "$REPO" show "$tag:$path" >"$TMP.src" 2>/dev/null || die "cannot read $tag:$path"
+    printf '%s\t%s\t%s\n' "$(sha <"$TMP.src")" "$ver" "${f#*/}" >>"$TMP"
+  done
   if ! man=$(git -C "$REPO" show "$tag:$SHARED/template.manifest" 2>/dev/null); then
-    # Before the manifest: the bodies are the fenced blocks of the kit docs, one row per labelled block.
-    for doc in $(git -C "$REPO" ls-tree -r --name-only "$tag" -- "$SHARED" | grep -E "^$SHARED/harness-kit[^/]*[.]md$"); do
+    # Before the manifest: the bodies are the fenced blocks of the scaffold docs, one row per labelled block.
+    for doc in $(git -C "$REPO" ls-tree -r --name-only "$tag" -- skills/scaffold | grep -E "[.]md$"); do
+      kit=0
+      case "$doc" in "$SHARED"/harness-kit*) kit=1 ;; esac
       # Each block is hashed on its own and the row is written with its own label, so a block with no body (no row) cannot shift a later row.
-      git -C "$REPO" show "$tag:$doc" 2>/dev/null | awk -v shacmd="$HASHCMD | cut -c1-64" -v v="$ver" -v blk="$TMP.blk" '
+      git -C "$REPO" show "$tag:$doc" 2>/dev/null | awk -v shacmd="$HASHCMD | cut -c1-64" -v v="$ver" -v blk="$TMP.blk" -v kit="$kit" '
+        FILENAME != "-" { plan[$0] = 1; next }
         /^```/ {
           if (inb) {
             close(blk)
@@ -59,9 +82,13 @@ for tag in $(git -C "$REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | LC_ALL=C sort -
           }
           if (lab != "") { inb = 1; printf "" > blk; next }
         }
-        !inb { if (match($0, /^[*][*]`[^` ]+`[*][*]/)) lab = substr($0, 4, RLENGTH - 6); else if ($0 ~ /^#+ /) lab = ""; next }
+        !inb {
+          if (match($0, /^[*][*]`[^` ]+`[*][*]/)) { lab = substr($0, 4, RLENGTH - 6); if (!kit && !(lab in plan)) lab = "" }
+          else if ($0 ~ /^#+ /) { lab = ""; if (match($0, /^#+ `[^` ]+`/)) { l = substr($0, index($0, "`") + 1, RLENGTH - index($0, "`") - 1); if (l in plan) lab = l } }
+          next
+        }
         { got = 1; print > blk }
-      ' >>"$TMP"
+      ' "$TMP.plan" - >>"$TMP"
     done
     continue
   fi
