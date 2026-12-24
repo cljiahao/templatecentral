@@ -138,13 +138,53 @@ run_base; check 2 "$EC" "old lib.sh with protostar.base set: --base auto stops (
 has "has no base_key" "$OUT" "old lib.sh: --base auto names the cause"
 run_base origin/main; check 0 "$EC" "old lib.sh with protostar.base set: an explicit base runs as before ($OUT)"
 
-# The pre-push check runs from a subfolder too: lib.sh is found through the script's own absolute folder.
+# The pre-push check judges the project folder above the script's own, however it is called.
+# hb_calls <label> <expected exit> <text>: absolute path, relative path from the root, relative path from a subfolder. Reads D (repository) and P (project folder inside it, empty for the root).
+hb_calls() {
+  local how
+  for how in abs root sub; do
+    case "$how" in
+      abs) OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash "$D/${P}scripts/check-harness-base.sh" 2>&1) ;;
+      root) OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash "${P}scripts/check-harness-base.sh" 2>&1) ;;
+      sub) OUT=$(cd "$D/${P}src" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash ../scripts/check-harness-base.sh 2>&1) ;;
+    esac
+    EC=$?
+    check "$2" "$EC" "$1, called $how ($OUT)"
+    has "$3" "$OUT" "$1, called $how: the line"
+  done
+}
+# seed_sub <name>: the seeded project moved into app/ of the repository.
+seed_sub() {
+  seed "$1"
+  cp "$TPL/scripts/check-harness-base.sh" "$D/scripts/"
+  (cd "$D" && mkdir app && git mv scripts .claude src app/ && git add -A && git commit -q -m sub)
+  P=app/
+}
+drift() { printf '#!/usr/bin/env bash\nexit 0\n' > "$D/${P}.claude/verify-harness.sh"; commit_all "$D"; }
+unchecked() { (cd "$D" && git rm -q "${P}.claude/verify-harness.sh" && git commit -q -m unchecked); }
+
+P=
 seed p2s; base_here
 cp "$TPL/scripts/check-harness-base.sh" "$D/scripts/"
 commit_all "$D"
-OUT=$(cd "$D/src" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash ../scripts/check-harness-base.sh 2>&1); EC=$?
-check 0 "$EC" "check-harness-base runs from a subfolder ($OUT)"
-has "matches the base commit" "$OUT" "from a subfolder it still compares with the base ($OUT)"
+hb_calls "a clean project at the root passes" 0 "matches the base commit"
+drift
+hb_calls "a changed checker at the root fails" 1 "CHANGED vs base: .claude/verify-harness.sh"
+seed p2n
+cp "$TPL/scripts/check-harness-base.sh" "$D/scripts/"
+commit_all "$D"
+unchecked; base_here
+hb_calls "a root base without a checker is skipped" 0 "harness base check skipped"
+
+seed_sub p2sa; base_here
+hb_calls "a clean project in a subfolder is not supported" 2 "is not supported by this check"
+drift
+hb_calls "a changed checker in a subfolder stops" 2 "is not supported by this check"
+OUT=$(cd "$D/app" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS GIT_DIR="$D/.git" bash scripts/check-harness-base.sh 2>&1); EC=$?
+check 2 "$EC" "a subfolder project stops when a git hook exports GIT_DIR ($OUT)"
+seed_sub p2sn
+unchecked; base_here
+hb_calls "a subfolder base without a checker is skipped" 0 "harness base check skipped"
 
 # 2b lefthook.yml removed. This probe calls verify-harness.sh --base directly, which refuses the deletion. In a real push lefthook never runs the check once lefthook.yml is gone, so CI is the catch.
 seed p2b; base_here

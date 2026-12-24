@@ -4,13 +4,18 @@
 # The checker is read from that commit with git show, so a commit that replaces .claude/verify-harness.sh cannot judge itself.
 # lefthook runs this as a pre-push script job (lefthook.yml, jobs:), not a command: lefthook skips every pre-push command when the push adds or changes no file, so a push that only deletes a hook script would reach no check. A script entry always runs, and a listed script that is missing fails the push.
 # Limits: git push --no-verify skips pre-push (the block-no-verify hook refuses it for the agent, and CI still refuses the same change); deleting lefthook.yml itself leaves lefthook nothing to run (CI refuses it).
-# A base without the checker (a migrated project) is skipped with one line. Exit 0 clean, 1 drift, 2 the base cannot be read.
+# The project is the folder above this script's own: the base files are read from it, whatever folder the caller stands in.
+# A base without the checker in that folder (a migrated project) is skipped with one line. Exit 0 clean, 1 drift, 2 the base cannot be read or the project is a subfolder.
+# Limits: verify-harness.sh --base reads repository-root paths and passes any change to a project in a subfolder, so such a project stops with exit 2 instead of running it.
 set -euo pipefail
 # The script's own folder is resolved before the cd, so a relative path to this script still finds lib.sh.
 _here=${BASH_SOURCE[0]%/*}
 [ "$_here" != "${BASH_SOURCE[0]}" ] || _here=.
 _here=$(cd "$_here" && pwd)
-cd "$(git rev-parse --show-toplevel)"
+cd "$_here/.."
+# A git hook can export GIT_DIR, which makes git take the current folder for the repository root.
+prefix=$(env -u GIT_DIR -u GIT_WORK_TREE git rev-parse --show-prefix 2> /dev/null) || prefix=
+[ -z "$prefix" ] || unset GIT_DIR GIT_WORK_TREE
 # shellcheck source=lib.sh
 . "$_here/lib.sh"
 # One base for every gate: the git config key, else origin/HEAD, origin/main, origin/master. A key that names no usable base stops the push; no base at all falls to the commit that first added .claude/harness.json.
@@ -29,8 +34,11 @@ b=
 [ -z "$ref" ] || b=$(git merge-base HEAD "refs/remotes/$ref" 2> /dev/null) || b=
 [ -n "$b" ] || b=$(git log --diff-filter=A --format=%H --reverse -- .claude/harness.json | sed -n 1p)
 [ -n "$b" ] || b=HEAD
-if git cat-file -e "$b:.claude/verify-harness.sh" 2> /dev/null; then
-  git show "$b:.claude/verify-harness.sh" | bash -s -- --base auto
-else
+if ! git cat-file -e "$b:./.claude/verify-harness.sh" 2> /dev/null; then
   echo "harness base check skipped: base has no verify-harness.sh"
+elif [ -n "$prefix" ]; then
+  echo "check-harness-base: a project in a subfolder of a repository (${prefix%/}) is not supported by this check: verify-harness.sh --base reads repository-root paths" >&2
+  exit 2
+else
+  git show "$b:./.claude/verify-harness.sh" | bash -s -- --base auto
 fi
