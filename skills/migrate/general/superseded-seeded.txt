@@ -8,6 +8,9 @@ d164a2c1861a78f9f2e888761934fbc49cca8ad2035bdac33af09fe6d93328c2	.claude/hooks/u
 c69f6097a629aa85f321c8c08b61d6dee62d75b82f8647e7034fd0cc08a8172e	.claude/hooks/post-edit-typecheck.sh	-	7.0.0
 48d0784d1cca1174cb9877d7b9d8579f3585ca53dc927d3e463ca1fdde24922d	.claude/hooks/subagent-stop.sh	-	7.0.0
 5d78b8182662883b34d6cf1384b60443aa6577f2236e217d42ea0a8a3ea6d2cd	.claude/hooks/subagent-stop.sh	-	7.0.0
+# The Python bodies of those two hooks as released in v4.5.0 to v5.0.0: the stack guide held them, and the generator reads a retired path only from the harness kit.
+1518dea4fb75fbe028977923a4dd4d3dad0533cc11dd20277d814cb5d9467adf	.claude/hooks/post-edit-typecheck.sh	-	4.5.0
+3b5cb08959b662c91e8241d59701340932c35719b78d1ad4b25b55239fb2579f	.claude/hooks/subagent-stop.sh	-	4.5.0
 # post-tool-failure.sh was a seeded hook in the 5.x releases (TypeScript and Python body each) until 6.0.0; nothing replaces it. The generated rows below list every other body any release shipped.
 31af87da10f31b5ead1d5fa455ffeb8903956ed2dacb5ef7319b1e8a2822efcd	.claude/hooks/post-tool-failure.sh	-	5.7.0
 a39b25dd2bf30504c18016da94d52b6849ce34dd478c5f2ca804ad0489e4e89f	.claude/hooks/post-tool-failure.sh	-	5.7.0
