@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Harness refresh: bring the seeded harness files of a project up to the current templateCentral templates without losing local edits.
+# Harness refresh: bring the seeded harness files of a project up to the current Protostar templates without losing local edits.
 # Usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <nestjs|nextjs|vite-react|fastapi>] [--route <scaffold|adopt>] [--keep <path>]
 # Known limits, by design: (1) with no node_modules the coverage floor of a TypeScript project is only a NOTE with the set-coverage-floor.sh command, because nothing can be measured; (2) tc-copy.sh TC_PART=manifest records version 0.0.0 and a partial status for a project with weakened or modified seeded files and no earlier manifest, since a modified file cannot claim the plugin version; (3) a stale .env.example name is listed, never deleted.
 # Default is a dry run: one line per file, nothing written. Classes:
@@ -31,7 +31,7 @@
 # lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) is inferred from the evidence (docs/quality-baseline.md or .claude/gate-baseline.txt alone = adopt; scaffold is never inferred, a stack guide copy proves nothing) and otherwise fails closed, printing both commands: --apply exits 2 and writes nothing, and a dry run exits 1,
 # until --route names it; --apply then records it. A recorded route that --route contradicts is exit 2, and so is a manifest with more than one "route" key.
 # No manifest: --route adopt still runs the adopt part on --apply but nothing records the route; without --route no adopt part runs.
-# Renamed names (templatecentral to protostar). A refresh commit is judged by the gates already on the base branch, and gates of 8.x know only the old names,
+# Renamed names (old plugin name to protostar). A refresh commit is judged by the gates already on the base branch, and gates of 8.x know only the old names,
 # so an older project moves in two steps: (1) a manifest with only templatecentral_version gets protostar_version beside it, with the same value, and
 # line 1 of .claude/gate-baseline.txt stays; (2) once both keys carry a version of 9.0.0 or later, the first run that stamps a later version drops the
 # old key and renames that line. The same version run again changes neither. --apply also copies git config templatecentral.base to protostar.base and
@@ -90,7 +90,7 @@ if [ -z "$PROJ" ] || [ ! -d "$PROJ" ]; then die "usage: harness-refresh.sh <proj
 [ -z "$BASEDIR" ] || [ "$APPLY" -eq 1 ] || die "--baseline needs --apply"
 [ -z "$KEEP" ] || [ "$APPLY" -eq 0 ] || die "--keep is its own step: run it without --apply"
 [ "$PRUNE" -eq 0 ] || [ "$GB" -eq 1 ] || die "--prune needs --baseline (the bare form)"
-case "$STACK" in ''|nestjs|nextjs|vite-react|fastapi) ;; *) die "unsupported stack '$STACK': templateCentral supports nestjs, nextjs, vite-react and fastapi only; nothing was written" ;; esac
+case "$STACK" in ''|nestjs|nextjs|vite-react|fastapi) ;; *) die "unsupported stack '$STACK': Protostar supports nestjs, nextjs, vite-react and fastapi only; nothing was written" ;; esac
 case "$ROUTE_ARG" in ''|scaffold|adopt) ;; *) die "unknown route '$ROUTE_ARG' (scaffold or adopt)" ;; esac
 
 src=${BASH_SOURCE[0]:-$0}
@@ -136,7 +136,7 @@ if [ -z "$STACK" ]; then
   det=$(detect_stack)
   case "$det" in
     nextjs|vite-react|nestjs|fastapi) STACK=$det ;;
-    '') die "no stack detected, so this is an unsupported stack: templateCentral supports nestjs, nextjs, vite-react and fastapi only (a Flask, Django or any other framework is not adopted); nothing was written. Run in the project directory, or pass --stack <name> if the project really is one of the four" ;;
+    '') die "no stack detected, so this is an unsupported stack: Protostar supports nestjs, nextjs, vite-react and fastapi only (a Flask, Django or any other framework is not adopted); nothing was written. Run in the project directory, or pass --stack <name> if the project really is one of the four" ;;
     *) die "several stacks detected ($det); run in the project subdirectory or pass --stack" ;;
   esac
 fi

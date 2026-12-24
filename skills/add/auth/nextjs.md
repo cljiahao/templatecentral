@@ -3,7 +3,7 @@
      prereq: Stack = Next.js. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Next.js
 
-Adds **better-auth** (typed, SSO + email/password) to a templateCentral Next.js project.
+Adds **better-auth** (typed, SSO + email/password) to a Protostar Next.js project.
 
 > **Security requirement**: verify `package.json` → `next` meets the floor in the plugin's `<skill-dir>/../../.claude/rules/nextjs.md` before proceeding. Older versions carry `proxy.ts` auth-bypass advisories that silently defeat this skill.
 

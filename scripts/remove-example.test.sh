@@ -319,7 +319,7 @@ check "edits made by hand while files remain: nothing written" "$h" "$(treehash 
 D=$T/nomarker
 seed "$D" nextjs
 sed '1d' "$D/AGENTS.md" >"$D/AGENTS.new" && mv "$D/AGENTS.new" "$D/AGENTS.md"
-contains "no AGENTS.md marker: refused" "no templateCentral marker" "$(out "$D")"
+contains "no AGENTS.md marker: refused" "no Protostar marker" "$(out "$D")"
 mkdir -p "$T/noagents"
 contains "no AGENTS.md: refused" "no AGENTS.md" "$(out "$T/noagents")"
 D=$T/agentslink

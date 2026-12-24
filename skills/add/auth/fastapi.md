@@ -3,7 +3,7 @@
      prereq: Stack = FastAPI. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI
 
-Adds JWT authentication to a templateCentral FastAPI project.
+Adds JWT authentication to a Protostar FastAPI project.
 
 > **Stub notice:** the auth service is intentionally incomplete — `register_user` stores nothing and `login_user` raises HTTP 501 until `protostar:add` (database) completes it.
 

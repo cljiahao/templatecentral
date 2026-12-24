@@ -3,7 +3,7 @@
      prereq: Stack = Vite + React. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Vite + React
 
-Wires the template's generic `AuthProvider` to a real backend, adds the login UI and protects routes in a templateCentral Vite + React SPA.
+Wires the template's generic `AuthProvider` to a real backend, adds the login UI and protects routes in a Protostar Vite + React SPA.
 
 ### What the Template Already Provides
 
@@ -39,7 +39,7 @@ Auth lives in a backend API. Common patterns:
 **Cookie sessions need CSRF protection.** Once the browser attaches the session cookie automatically (`credentials: 'include'`), any origin can trigger an authenticated state change. Cookies still win — they keep the token out of JS — but need all three of:
 
 - **`SameSite=Strict`** (`Lax` at minimum) on the session cookie, backend-set alongside `HttpOnly` and `Secure`.
-- **A CSRF token** on every non-GET request — the backend issues it as a readable `XSRF-TOKEN` cookie, the SPA echoes it back in an `X-CSRF-Token` header, and the backend rejects any mismatch. An attacker's page can send the cookie but cannot read the token. The templateCentral backends HMAC-bind the token to the session (OWASP signed double-submit), so injected or stale tokens fail too.
+- **A CSRF token** on every non-GET request — the backend issues it as a readable `XSRF-TOKEN` cookie, the SPA echoes it back in an `X-CSRF-Token` header, and the backend rejects any mismatch. An attacker's page can send the cookie but cannot read the token. The Protostar backends HMAC-bind the token to the session (OWASP signed double-submit), so injected or stale tokens fail too.
 - **A strict CORS allowlist** on the backend — never `Access-Control-Allow-Origin: *` together with credentials.
 
 **Same-origin only:** cookie mode requires the SPA to reach the API through a reverse proxy on its own origin (`VITE_API_BASE_URL=/api` → Vite `server.proxy` in dev, nginx `location /api/` in production — snippets in `protostar:standards (full-stack-pairing)`); the backend's `XSRF-TOKEN` cookie is host-only, so a direct call to an API on another host leaves `csrfHeader()` empty and every non-GET 403s.

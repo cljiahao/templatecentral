@@ -3,7 +3,7 @@ interface SiteFooterProps {
 }
 
 export function SiteFooter({
-  creditText = 'Built with templateCentral',
+  creditText = 'Built with Protostar',
 }: Readonly<SiteFooterProps>) {
   return (
     <footer className="bg-foreground w-full border-t">

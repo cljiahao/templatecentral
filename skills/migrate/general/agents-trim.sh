@@ -2,14 +2,14 @@
 # agents-trim.sh <project-dir> — bring an existing project's AGENTS.md to the lean v8 shape.
 #
 # What it does, in order:
-#   1. Removes the templateCentral-generated `## Skills` section when its text, ignoring whitespace, table alignment and emphasis marks, equals a section a past
+#   1. Removes the Protostar-generated `## Skills` section when its text, ignoring whitespace, table alignment and emphasis marks, equals a section a past
 #      release seeded (a row for the project's stack in superseded-agents-skills.txt: raw hash or formatting-blind hash). A section the project edited stays, and a NOTE says so.
 #   2. Commands (fastapi): with scripts/gate-baselined.sh present, a plain `ruff check` or `pyright` call in `## Commands` is routed through
 #      `bash scripts/gate-baselined.sh lint|types -- ...`, the entry point that honours the gate baseline.
 #   3. Replaces the managed tail between the protostar-tail markers (TC_PART=tail of tc-copy.sh; an older templatecentral-tail pair is read and replaced by the new one). An unmarked tail is wrapped automatically when its
 #      `## AI Harness` section holds at least 3 lines a release seeded (superseded-agents-tail.txt, plus the current tail file); fewer is a NOTE that prints the exact wrap command.
 #      A line inside the block that is not on that list is the project's: it moves above the block under `## Project notes kept from the old tail` and is listed,
-#      never overwritten. A heading templateCentral seeds whose section holds only project lines stays where it is, heading and lines, above the block. Text outside the markers is never touched.
+#      never overwritten. A heading Protostar seeds whose section holds only project lines stays where it is, heading and lines, above the block. Text outside the markers is never touched.
 #   4. Writes line 1 as `<!-- protostar: ... -->` and raises an older version to the schema floor the templates ship (the line written is the higher of the existing marker and the floor, so a marker is never lowered: it is a schema floor, not the plugin version).
 #   5. Re-records the AGENTS.md hash in .claude/harness.json and in .claude/.harness-base/, so the harness check sees no
 #      drift. Only the AGENTS.md entry changes; no other file's record is touched.
@@ -75,12 +75,12 @@ else
     tmp=$(mktemp "$P/.AGENTS.trim.XXXXXX") || die "cannot create a temp file in $P"
     # Drop the section and the blank lines after it, so the headings around it keep one blank line between them.
     if cp -p "$AG" "$tmp" && awk -v s="$s" -v e="$e" 'NR < s || NR >= e' "$AG" > "$tmp" && mv -f -- "$tmp" "$AG"; then
-      echo "removed  ## Skills section (what templateCentral seeded, apart from formatting)"
+      echo "removed  ## Skills section (what Protostar seeded, apart from formatting)"
     else
       rm -f -- "$tmp"; die "removing the ## Skills section failed; AGENTS.md is unchanged"
     fi
   else
-    echo "NOTE     ## Skills section differs from what templateCentral seeded: left as it is. Delete it yourself if you do not want it."
+    echo "NOTE     ## Skills section differs from what Protostar seeded: left as it is. Delete it yourself if you do not want it."
   fi
 fi
 
@@ -167,7 +167,7 @@ if [ "$STACK" = fastapi ] && [ -f "$P/scripts/gate-baselined.sh" ] && [ ! -L "$A
   fi
 fi
 
-# The managed tail. A block already between the protostar-tail (or older templatecentral-tail) markers is replaced; an unmarked tail is wrapped first, but only when it is a templateCentral tail:
+# The managed tail. A block already between the protostar-tail (or older templatecentral-tail) markers is replaced; an unmarked tail is wrapped first, but only when it is a Protostar tail:
 # its `## AI Harness` section must hold nothing but lines a release seeded (superseded-agents-tail.txt, plus the current tail file). Any other line inside the block is
 # the project's: it is moved above the block under `## Project notes kept from the old tail` and listed, never overwritten. A tail that is not recognised stays as it is, with a NOTE.
 TAILF="$HERE/../../scaffold/shared/template-tail/AGENTS-tail.md"
@@ -247,7 +247,7 @@ awk -v minseeded=3 -v known="$KNOWN" -v tailf="$TAILF" -v bm="$BM" -v em="$EM" -
     if (np) {
       print "## Project notes kept from the old tail" > out
       print "" > out
-      print "These lines sat inside the templateCentral-managed tail, which is overwritten. They are kept here: fold each into the right section above, then delete this heading." > out
+      print "These lines sat inside the Protostar-managed tail, which is overwritten. They are kept here: fold each into the right section above, then delete this heading." > out
       cur = ""
       for (k = 1; k <= np; k++) {
         if (PH[k] != cur) { cur = PH[k]; print "" > out; print "### Was under \"" cur "\"" > out; print "" > out }
@@ -275,15 +275,15 @@ case "$st" in
       if ! cmp -s "$AG" "$tdir/AGENTS.md"; then cat "$tdir/AGENTS.md" > "$AG" || die "writing AGENTS.md failed"; fi
       if [ "$st" = wrapped ]; then
         read -r wl we < <(awk -F'\t' '$1 == "STATUS" { print $3, $4; exit }' "$rep")
-        echo "wrapped  the unmarked templateCentral tail (old lines ${wl}-${we}) in the protostar-tail markers"
+        echo "wrapped  the unmarked Protostar tail (old lines ${wl}-${we}) in the protostar-tail markers"
       fi
       kept=$(grep -c '^KEEP' "$rep")
       if [ "$kept" -gt 0 ]; then
-        echo "kept     $kept line(s) inside the old tail that templateCentral did not write: moved above the managed block under '## Project notes kept from the old tail':"
+        echo "kept     $kept line(s) inside the old tail that Protostar did not write: moved above the managed block under '## Project notes kept from the old tail':"
         awk -F'\t' '$1 == "KEEP" { t = $3; if (length(t) > 100) t = substr(t, 1, 97) "..."; print "           old line " $2 ": " t }' "$rep"
       fi
       inpl=$(grep -c '^INPLACE' "$rep")
-      if [ "$inpl" -gt 0 ]; then echo "kept     $inpl project line(s) in place, under their own headings above the managed block (a heading templateCentral seeds, but holding only project text)"; fi
+      if [ "$inpl" -gt 0 ]; then echo "kept     $inpl project line(s) in place, under their own headings above the managed block (a heading Protostar seeds, but holding only project text)"; fi
       echo "ok       managed tail refreshed"
     else
       echo "NOTE     tail not refreshed: $out"
@@ -292,7 +292,7 @@ case "$st" in
     hl=$(awk -F'\t' '$1 == "STATUS" { print $3; exit }' "$rep")
     he=$(awk -F'\t' '$1 == "STATUS" { print $4; exit }' "$rep")
     nk=$(awk -F'\t' '$1 == "STATUS" { print $5; exit }' "$rep")
-    echo "NOTE     no protostar-tail markers, and the '## AI Harness' section (AGENTS.md lines $hl-$he) holds only ${nk:-0} line(s) templateCentral seeded (3 needed to call it templateCentral's tail): not wrapped. If those lines are the tail, run this to wrap them, then run agents-trim.sh again (lines it does not recognise are moved out, never overwritten):"
+    echo "NOTE     no protostar-tail markers, and the '## AI Harness' section (AGENTS.md lines $hl-$he) holds only ${nk:-0} line(s) Protostar seeded (3 needed to call it Protostar's tail): not wrapped. If those lines are the tail, run this to wrap them, then run agents-trim.sh again (lines it does not recognise are moved out, never overwritten):"
     echo "           awk -v h=$hl -v e=$he -v bm='$BM' -v em='$EM' 'NR == h { print bm; print \"\" } { print } NR == e { print \"\"; print em }' \"$AG\" > \"$AG.wrap\" && mv \"$AG.wrap\" \"$AG\" && bash \"$HERE/agents-trim.sh\" \"$P\"" ;;
   noheading)
     echo "NOTE     no protostar-tail markers and no '## AI Harness' heading: there is no generic tail to wrap. Run the kit's TC_PART=tail step to add one, or leave AGENTS.md as it is." ;;

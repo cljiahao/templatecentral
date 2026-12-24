@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/build-agents-dist.sh — generate a tool-agnostic Agent-Skills distribution.
 #
-# templateCentral ships as a Claude Code plugin, so its registered skills are named with the
+# Protostar ships as a Claude Code plugin, so its registered skills are named with the
 # `protostar:` namespace (e.g. `name: protostar:scaffold`). That namespacing is a
 # Claude Code convention. The open Agent-Skills standard (agentskills.io) — which OpenCode, Codex,
 # and Antigravity implement — requires each skill's `name` to be lowercase-hyphen AND to match its

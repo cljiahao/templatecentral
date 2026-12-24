@@ -3,7 +3,7 @@
      prereq: Stack = NestJS. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## NestJS
 
-Adds JWT authentication (Passport.js) to a templateCentral NestJS project.
+Adds JWT authentication (Passport.js) to a Protostar NestJS project.
 
 > **Stub notice:** `AuthService` is intentionally incomplete — `register` and `login` throw `NotImplementedException` (501) until `protostar:add` (database) completes them.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# remove-example.sh: remove the example code of a templateCentral project, driven by a per-stack manifest.
+# remove-example.sh: remove the example code of a Protostar project, driven by a per-stack manifest.
 # Usage: remove-example.sh <project-dir> [--apply] [--force <path>]...
 # Dry run by default: prints what it would delete and edit, writes nothing. --apply does it.
 # The stack comes from the "<!-- protostar: <stack>@<version> -->" marker (or the older "<!-- templateCentral: ..." one) in <project-dir>/AGENTS.md. The manifest
@@ -418,7 +418,7 @@ if [ "$blockers" -eq 0 ] && { [ -s "$STAGE/deletes" ] || [ -s "$STAGE/editfiles"
 
 if [ "$blockers" -gt 0 ]; then
   if [ "$VERSION_NOTE" -eq 1 ] && [ "$MARK_VER" != "$PLUGIN_VER" ]; then
-    echo "NOTE   the project marker says templateCentral $MARK_VER, this plugin is $PLUGIN_VER: example files seeded by an older plugin can differ from today's scaffold. Do not --force a whole directory to get past this; compare each file first." >&2
+    echo "NOTE   the project marker says Protostar $MARK_VER, this plugin is $PLUGIN_VER: example files seeded by an older plugin can differ from today's scaffold. Do not --force a whole directory to get past this; compare each file first." >&2
   fi
   echo "remove-example: $blockers blocker(s); nothing was changed" >&2
   exit 1

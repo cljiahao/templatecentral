@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/rename-markers.test.sh — the markers and the waiting-file suffix written into users' projects that move from templatecentral to protostar.
+# scripts/rename-markers.test.sh — the markers and the waiting-file suffix written into users' projects that move to protostar.
 # Usage: bash scripts/rename-markers.test.sh   (needs the v8.1.0 tag: git fetch --tags)
 # Threat model: a project that uses an old and a new name side by side to lose user text, hide a waiting file, or have a refresh counted as complete when it is not. Probe letters follow the probe list in the PR body.
 # Allow-list: the two known forms of each name, matched exactly, and nothing else.
