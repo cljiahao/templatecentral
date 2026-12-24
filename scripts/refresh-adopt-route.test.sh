@@ -483,6 +483,37 @@ printf '#!/usr/bin/env bash\necho "check-test-count: NOTE no tests yet"\nexit 0\
 out=$(run "$T/tz" --apply)
 eq "min_tests 1" "$(grep '^min_tests' "$T/tz/.claude/test-count.txt")" "test-count: no tests keeps min_tests 1"
 absent "test-count: no tests is not reported as a raise" "raised .claude/test-count.txt" "$out"
+# a later apply retries the raise, with the same outcomes
+commit_all "$T/tz" tz2
+out=$(run "$T/tz" --apply)
+contains "test-count: a later apply with no tests says why min_tests stays 1" "stays at min_tests 1: run bash scripts/check-test-count.sh once the suite has more tests." "$out"
+absent "test-count: a later apply with no tests reports no raise" "raised .claude/test-count.txt" "$out"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$T/tz/scripts/check-test-count.sh"; commit_all "$T/tz" tz3
+out=$(run "$T/tz" --apply --allow-dirty)
+contains "test-count: a later apply with a failing suite says it did not run" "the suite did not run, so .claude/test-count.txt stays at min_tests 1" "$out"
+# a baseline an earlier apply left at min_tests 1 is raised by a later apply once the suite runs (a fake pnpm stands in for vitest and reports 7 passed tests)
+mkdir -p "$T/fakepnpm"
+cat >"$T/fakepnpm/pnpm" <<'FAKE'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in --outputFile.json=*) printf '{"testResults":[{"assertionResults":[{"status":"passed"},{"status":"passed"},{"status":"passed"},{"status":"passed"},{"status":"passed"},{"status":"passed"},{"status":"passed"}]}]}\n' >"${a#--outputFile.json=}" ;; esac; done
+exit 0
+FAKE
+chmod +x "$T/fakepnpm/pnpm"
+seed "$T/tc2" nestjs adopt
+printf '# baseline of an earlier apply\nmin_tests 1\n' >"$T/tc2/.claude/test-count.txt"
+commit_all "$T/tc2" tc2
+out=$(PATH="$T/fakepnpm:$RUNPATH" bash "$SCRIPT" "$T/tc2" --apply 2>&1)
+eq "min_tests 1" "$(grep '^min_tests' "$T/tc2/.claude/test-count.txt" 2>/dev/null)" "test-count: no install yet, a later apply leaves min_tests 1"
+contains "test-count: no install yet, the apply names the two commands" "run pnpm install, then bash scripts/check-test-count.sh" "$out"
+mkdir -p "$T/tc2/node_modules/.bin"
+commit_all "$T/tc2" tc2b
+out=$(PATH="$T/fakepnpm:$RUNPATH" bash "$SCRIPT" "$T/tc2" --apply 2>&1)
+eq "min_tests 7" "$(grep '^min_tests' "$T/tc2/.claude/test-count.txt" 2>/dev/null)" "test-count: a later apply raises min_tests 1 once the suite runs"
+contains "test-count: the later raise is printed" "raised .claude/test-count.txt to the suite's test count: min_tests 7" "$out"
+commit_all "$T/tc2" tc2c
+out=$(PATH="$T/fakepnpm:$RUNPATH" bash "$SCRIPT" "$T/tc2" --apply 2>&1)
+eq "min_tests 7" "$(grep '^min_tests' "$T/tc2/.claude/test-count.txt" 2>/dev/null)" "test-count: a baseline above 1 is left alone"
+absent "test-count: nothing is raised twice" "raised .claude/test-count.txt" "$out"
 # a non-plain check or lint stays manual with a precise note
 seed "$T/fp2" nestjs adopt
 printf '{\n  "name": "x",\n  "dependencies": {"@nestjs/core": "1"},\n  "scripts": {\n    "check": "make check",\n    "lint": "next lint"\n  }\n}\n' >"$T/fp2/package.json"; commit_all "$T/fp2" fp2
