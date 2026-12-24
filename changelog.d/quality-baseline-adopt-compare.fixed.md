@@ -1,1 +1,0 @@
-- `quality-baseline.sh` no longer counts the harness's own seeded exclusion entries (the seeded `.jscpd.json` ignore list and the seeded-ignores.txt entries adopt adds to `eslint.config.*`) as added exclusions, so `--compare` right after a clean adoption reports no WORSE exclusions row; an exclusion a person adds still counts.

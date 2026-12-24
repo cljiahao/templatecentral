@@ -1,1 +1,0 @@
-- The seeded dead-code gate now prints one fix line after its findings: delete or wire in what knip or vulture reports, or add a commented `knip.jsonc` or `[tool.vulture]` entry for a real false positive.

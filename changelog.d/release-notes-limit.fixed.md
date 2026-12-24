@@ -1,1 +1,0 @@
-- The release workflow no longer fails when the changelog section is over GitHub's 125000-character release body limit: a longer section is cut at a line boundary under 120000 bytes, with a link to `CHANGELOG.md` at the tag first and a `…(more in CHANGELOG.md)` line last.

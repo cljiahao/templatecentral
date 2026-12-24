@@ -1,1 +1,0 @@
-- `scripts/run-gates.sh --check` runs its audit several times faster, so the runner's own test no longer hits its per-run time limit on a busy machine. Findings and exit codes are unchanged. (repo-internal)

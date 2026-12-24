@@ -1,1 +1,0 @@
-- `quality-baseline.sh --full` leaves the project tree as it found it: pnpm 12 no longer installs before `pnpm exec`, so no `pnpm-lock.yaml` or default-store `node_modules` is left behind.

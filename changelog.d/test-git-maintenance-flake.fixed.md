@@ -1,1 +1,0 @@
-- Test infra: test scripts that copy a scratch git repo now turn off git background maintenance and gc, which caused a flaky `cp` failure in CI.

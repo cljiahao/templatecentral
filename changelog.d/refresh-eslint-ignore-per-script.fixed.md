@@ -1,1 +1,0 @@
-- The eslint ignores the refresh adds are judged per seeded script, so a config that already ignores `check-comments` still gets `scripts/check-route-logging.mjs` and plain `eslint .` stays green after `--take-seeded`.

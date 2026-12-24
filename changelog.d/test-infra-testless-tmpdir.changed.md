@@ -1,1 +1,0 @@
-- Test infra: the testless TS CI test now runs the test-count step and covers a baseline of 2, and the seeded verify test no longer builds `//` paths when `TMPDIR` ends in `/`.

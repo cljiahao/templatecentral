@@ -1,1 +1,0 @@
-- Seeded `AGENTS.md` and `docs/CONSTITUTION.md` drop rules stated twice: the tests line points to the test-value rule (CONSTITUTION §4), the `--no-verify` and feature-branch lines in §6 go (the `block-no-verify` hook and §5 hold them), and the stack files no longer repeat the no-secrets rule.

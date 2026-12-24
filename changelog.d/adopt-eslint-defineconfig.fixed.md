@@ -1,1 +1,0 @@
-- The adopt part now adds the `coverage/**` ignore and the `sonarjs/cognitive-complexity` rule to a stock create-next-app `eslint.config.mjs` (`const eslintConfig = defineConfig([...]); export default eslintConfig;`); any `export default <identifier>;` is accepted, other shapes keep the manual NOTE.
