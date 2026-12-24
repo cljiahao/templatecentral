@@ -1,14 +1,14 @@
 # Practice map
 
-Two outside sources shaped what templateCentral seeds. This table says which practice each source names, which seeded file implements it, and whether it is covered. `scripts/practices-map.test.sh` checks that every path in the Seeded files column exists in the repo. It does not check that a file really implements the practice or that a status is right; a reviewer does that.
+Two outside sources shaped what Protostar seeds. This table says which practice each source names, which seeded file implements it, and whether it is covered. `scripts/practices-map.test.sh` checks that every path in the Seeded files column exists in the repo. It does not check that a file really implements the practice or that a status is right; a reviewer does that.
 
 Sources:
 
-- **vstack**, Vocs Ong, <https://github.com/vocsong/vstack> (README, `docs/playbooks.md`, `docs/hooks.md`). The `V1` to `V8` labels are templateCentral's own names for the ideas it took from vstack. vstack's public docs do not use those labels, and its fetched README and playbooks page name no stop budget, red-on-base or risk tier. Rows marked "idea" rest on that adopted idea, not on a vstack sentence.
+- **vstack**, Vocs Ong, <https://github.com/vocsong/vstack> (README, `docs/playbooks.md`, `docs/hooks.md`). The `V1` to `V8` labels are Protostar's own names for the ideas it took from vstack. vstack's public docs do not use those labels, and its fetched README and playbooks page name no stop budget, red-on-base or risk tier. Rows marked "idea" rest on that adopted idea, not on a vstack sentence.
 - **AEVF**, the Agentic Engineering Verification Framework v1.0 (3 December 2026, Vocs Ong), the specification vstack implements: <https://github.com/vocsong/vstack/blob/main/docs/AEVF_v1.0_Agentic_Engineering_Verification_Framework.pdf>. Each of its 18 principles (§1, P01 to P18) has a row, `A01` to `A18`, plus rows for §4, §16, §20 and §34.
 - **Other vocsong repos**, rows `O1` to `O4`: of the 12 public repos, only VocsCode, agentic-coding-playground and Vocs-Pi-Control describe agentic-engineering practices. The rest (3d-print-studio, angular.js-ie8-builds, cpf-faq-mcp, deepseek-harness-portal, funCentral, mcp-hub, sg_bridge_bot, VocsCode-release-trial) are not described as such.
 - **Lauren Tan**, talk "All Code Is Slop (Except Mine)", AI Engineer CODE 2026, 2026-11-11: <https://ai.engineer/code/2026/talks/lauren-tan>, transcript <https://github.com/The-Focus-AI/ai-engineer-code-2026-nov/blob/main/talks/2026-11-11-all-code-is-slop-except-mine/transcript.md>.
-- **pstack**, Lauren Tan, <https://github.com/cursor/plugins/tree/main/harness/pstack>, rows `P1` to `P4`. The `P1` label is templateCentral's own name for the idea it took from pstack's principle "type-system-discipline".
+- **pstack**, Lauren Tan, <https://github.com/cursor/plugins/tree/main/harness/pstack>, rows `P1` to `P4`. The `P1` label is Protostar's own name for the idea it took from pstack's principle "type-system-discipline".
 
 Status is `covered`, `partial` or `not adopted`, followed by one line of reason. A path in the Seeded files column is relative to the repo root, in backticks. `none` means nothing implements it.
 

@@ -1,6 +1,6 @@
 # Examples
 
-Practical walkthroughs for each scaffold. All assume templateCentral is installed:
+Practical walkthroughs for each scaffold. All assume Protostar is installed:
 
 ```
 claude plugin marketplace add cljiahao/templatecentral
@@ -145,4 +145,4 @@ User: check for drift
 → protostar:standards
 ```
 
-Checks whether dependencies, patterns, and conventions still match current templateCentral standards — run it at the start of a session on an existing project.
+Checks whether dependencies, patterns, and conventions still match current Protostar standards — run it at the start of a session on an existing project.

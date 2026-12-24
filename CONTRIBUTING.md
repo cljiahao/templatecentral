@@ -1,6 +1,6 @@
-# Contributing to templatecentral
+# Contributing to Protostar
 
-Thanks for helping improve templatecentral. Contributions of all kinds are welcome — new skills, bug fixes, documentation improvements, and new stacks.
+Thanks for helping improve Protostar. Contributions of all kinds are welcome — new skills, bug fixes, documentation improvements, and new stacks.
 
 ## What to Work On
 

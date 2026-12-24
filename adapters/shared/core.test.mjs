@@ -38,7 +38,7 @@ check("probe table ran", m.pass > 100);
 // ── kinds ──
 const feat = { root: "/proj", branchAt: async () => "feat/x", isDir: async () => true };
 let r = await judge({ kind: "bash", command: "git commit --no-verify -m x", root: "/proj" }, feat);
-check("bash: block shape", r.block === true && /^\[templatecentral\] BLOCKED: --no-verify/.test(r.message) && r.reason.length > 0);
+check("bash: block shape", r.block === true && /^\[protostar\] BLOCKED: --no-verify/.test(r.message) && r.reason.length > 0);
 r = await judge({ kind: "bash", command: "pnpm test", root: "/proj" }, feat);
 check("bash: allow shape", r.block === false && r.message === "");
 r = await judge({ kind: "write", paths: ["src/a.ts", ".env"], root: "/proj" });
@@ -152,7 +152,7 @@ for (const [name, input] of [
 // ── a core failure blocks ──
 const boom = { root: "/proj", branchAt: async () => { throw new Error("boom"); }, isDir: async () => true };
 r = await judgeSafe({ kind: "bash", command: "git commit -m x", root: "/proj" }, boom);
-check("judgeSafe: a throwing core blocks with BLOCKED", r.block === true && /^\[templatecentral\] BLOCKED: the guard failed internally \(boom\)/.test(r.message));
+check("judgeSafe: a throwing core blocks with BLOCKED", r.block === true && /^\[protostar\] BLOCKED: the guard failed internally \(boom\)/.test(r.message));
 r = await judgeSafe({ kind: "bash", command: "pnpm test", root: "/proj" }, boom);
 check("judgeSafe: a call that does not hit the failure is unchanged", r.block === false);
 check("failClosed: non-Error throw still blocks", failClosed("x").block === true);

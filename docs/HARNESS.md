@@ -4,7 +4,7 @@ What the guard harness does that an ordinary setup does not. Back to the [README
 
 The value is in the details an ordinary setup gets wrong. Most rows began as a failure found in real use.
 
-| Detail | What templatecentral does | Why it matters |
+| Detail | What Protostar does | Why it matters |
 |:---|:---|:---|
 | Protected branches cannot be force-pushed or deleted | `block-no-verify.sh` refuses a force-push or delete of `main`, `uat` and `develop`. Commits and plain pushes there are left to the PR flow and CI. Its header lists what it does not catch. | A small hook stays readable and fast; a long text parser grows holes and false blocks. |
 | The common bypass spellings are blocked | `block-no-verify.sh` blocks `git commit`/`git push` with `--no-verify`, `-n` on commit (also in a cluster such as `-an`), `git -c core.hooksPath=…`, `git config core.hooksPath` and `LEFTHOOK=0` / `LEFTHOOK_SKIP` / `LEFTHOOK_EXCLUDE` as an env prefix. Its header lists what it does not catch (quoted text, aliases, `sh -c`, eval, heredocs). | It stops an agent weakening the gates by accident; it is not a boundary against a determined user, and lefthook plus CI are the backstop. |

@@ -7,7 +7,7 @@
 | 8.x     | Yes — fixes ship in the next 8.x release (current: see `.claude-plugin/plugin.json`); there are no backport branches, so upgrade to the latest 8.x |
 | < 8.0   | No        |
 
-Versions here are **plugin** versions. The `<!-- templateCentral: <stack>@6.0.0 -->` marker in a scaffolded project's `AGENTS.md` is the harness *schema* version, not a plugin release: 7.x and 8.x plugins still write schema 6.0.0.
+Versions here are **plugin** versions. The `<!-- protostar: <stack>@6.0.0 -->` marker in a scaffolded project's `AGENTS.md` is the harness *schema* version, not a plugin release: 7.x and 8.x plugins write schema 6.0.0 under the older `<!-- templateCentral: ... -->` marker, which `protostar:migrate` renames.
 
 ## Reporting a Vulnerability
 
@@ -25,4 +25,4 @@ Include:
 
 ## Scope
 
-templateCentral generates code. Insecure patterns in skill output (hardcoded secrets, missing auth, injection vectors) are in scope. Vulnerabilities in dependencies of a *scaffolded project* (not this plugin) should be reported to those dependencies' maintainers.
+Protostar generates code. Insecure patterns in skill output (hardcoded secrets, missing auth, injection vectors) are in scope. Vulnerabilities in dependencies of a *scaffolded project* (not this plugin) should be reported to those dependencies' maintainers.

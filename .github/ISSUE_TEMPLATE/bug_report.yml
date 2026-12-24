@@ -43,7 +43,7 @@ body:
       value: |
         1. Prompt used:
         2. Claude model / version:
-        3. templatecentral version (`version` in the plugin's `.claude-plugin/plugin.json`):
+        3. Protostar version (`version` in the plugin's `.claude-plugin/plugin.json`):
     validations:
       required: true
   - type: textarea
