@@ -14,7 +14,7 @@ adapter. The bash and file guards are the same logic as the [OpenCode adapter](.
 | `user-prompt-guard.<ext>` (UserPromptSubmit) | `input` | Returns `{ action: "handled" }`, which skips the agent: nothing reaches the model. Covers AWS/GitHub/Anthropic keys, PEM blocks, remote DB URLs with a password. The reason is shown with `ctx.ui.notify` when the UI offers it. |
 | `stop-checks.sh` (Stop) | `agent_before_settle` | Runs the project's own `.claude/hooks/stop-checks.sh` (seeded by `templatecentral:scaffold`). On failure it appends a `custom_message` with the gate's output and returns `continue: true`, so the agent fixes the failure. It passes `stop_hook_active` on the next settle, so a gate that keeps failing cannot loop the agent. A project with no seeded gate: nothing runs. |
 
-**Not ported:** the PostToolUse typecheck/comment-hygiene hooks and SessionStart context re-injection
+**Not ported:** the PostToolUse comment-hygiene hooks and SessionStart context re-injection
 (advisory feedback, not guards). Pi has no per-call "ask the human" answer for a blocked tool in print
 and JSON modes (`ctx.hasUI` is false there), so a block is a block. Guards fail closed: a `bash` call with no command string, a `write`/`edit` with no path, and any internal failure all block. Paths are judged against the project root (the git toplevel, else the nearest parent with `.claude/`), so a session in a subdirectory still guards the whole project. Symlinked parents are not resolved.
 

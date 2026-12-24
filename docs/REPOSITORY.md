@@ -47,6 +47,9 @@ templatecentral/
 │   ├── review/              # (de-registered utility) code review + dependency updates
 │   └── cleanup/             # (de-registered utility) remove example code / task scaffolding
 ├── adapters/opencode/       # OpenCode plugin porting the in-agent guards
+├── adapters/codex/          # Codex command hook porting the in-agent guards
+├── adapters/pi/             # Pi extension porting the in-agent guards
+├── adapters/shared/         # Guard rules the three adapters share
 ├── docs/CROSS-TOOL.md       # Running the skills outside Claude Code
 ├── tests/golden/            # Golden sha256 snapshots, one file per seeded output path under files/, and the fence snapshot (fences/, fences/moved.d/)
 ├── .claude/rules/           # Per-stack version floors and boundaries (the floor of record)
