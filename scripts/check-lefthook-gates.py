@@ -277,7 +277,7 @@ def main():
         ci = [
             sh / "template-ci/github-ts/.github/workflows/ci.yml",
             sh / "template-ci/github-py/.github/workflows/ci.yml",
-            sh / "template-ci/azure/azure-pipelines/templatecentral-gates.yml",
+            sh / "template-ci/azure/azure-pipelines/protostar-gates.yml",
         ]
     for f in [gates, *lefthooks, *extra_jobs, *extra_rows, *ci]:
         if not Path(f).is_file():

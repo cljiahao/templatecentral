@@ -997,7 +997,7 @@ for ci in github-ts github-py; do
   OUT=$(bash "$SC/check-workflows.sh" "$W" 2>&1)
   check 0 "$?" "workflows passes on the $ci template ($OUT)"
 done
-for f in "$SH/template-ci/azure/azure-pipelines/templatecentral-gates.yml" "$SH/template-ci/azure-ts/azure-pipelines.yml" "$SH/template-ci/azure-py/azure-pipelines.yml"; do
+for f in "$SH/template-ci/azure/azure-pipelines/protostar-gates.yml" "$SH/template-ci/azure-ts/azure-pipelines.yml" "$SH/template-ci/azure-py/azure-pipelines.yml"; do
   OUT=$(bash "$SC/check-workflows.sh" "$f" 2>&1)
   check 0 "$?" "workflows passes on $(basename "$(dirname "$f")")/$(basename "$f") ($OUT)"
 done

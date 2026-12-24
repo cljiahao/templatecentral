@@ -784,7 +784,7 @@ def unclear_file(found, name, report):
     newer_than "$report"
     # The floor is DIFF_COVER_FAIL_UNDER. A project whose CI file has its own diff-cover command line with a higher --fail-under raises it; nothing lowers it.
     floor=$DIFF_COVER_FAIL_UNDER
-    for f in .github/workflows/ci.yml azure-pipelines.yml azure-pipelines/templatecentral-gates.yml azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml; do
+    for f in .github/workflows/ci.yml azure-pipelines.yml azure-pipelines/protostar-gates.yml azure-pipelines/protostar-code-gates.yml azure-pipelines/protostar-test-gates.yml azure-pipelines/templatecentral-gates.yml azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml; do
       [ -f "$f" ] || continue
       raised=$(sed -n 's/^[[:space:]]*pipx run "diff-cover==[^"]*"[^|]*--fail-under=\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$/\1/p' "$f") || fail "cannot read $f"
       for n in $raised; do

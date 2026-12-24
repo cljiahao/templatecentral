@@ -895,7 +895,7 @@ out=$(bash "$G/skills/migrate/general/gen-pristine-hashes.sh" 2>&1); check "gene
 check "generator: the retired path is no longer listed" 0 "$(cut -f3 "$GL" | grep -cx -- .claude/gate.sh)"
 rm -f "$SG"
 bash "$G/skills/migrate/general/gen-pristine-hashes.sh" >/dev/null 2>&1
-# the real list: every CI path it holds is a path tc-copy.sh writes
+# the real list: every CI path it holds is a path tc-copy.sh writes, or an old name that superseded-seeded.txt replaces
 mkdir -p "$T/cpaths/g" "$T/cpaths/a"
 TC_STACK=nestjs TC_PART=base bash "$COPY" "$T/cpaths/g" >/dev/null 2>&1; TC_STACK=nestjs TC_PART=ci TC_CI=github bash "$COPY" "$T/cpaths/g" >/dev/null 2>&1
 TC_STACK=nestjs TC_PART=base bash "$COPY" "$T/cpaths/a" >/dev/null 2>&1; TC_STACK=nestjs TC_PART=ci TC_CI=azure bash "$COPY" "$T/cpaths/a" >/dev/null 2>&1
@@ -904,7 +904,7 @@ TC_STACK=fastapi TC_PART=ci TC_CI=github bash "$COPY" "$T/cpaths/f" >/dev/null 2
 TC_STACK=fastapi TC_PART=ci TC_CI=azure bash "$COPY" "$T/cpaths/f" >/dev/null 2>&1
 REALL="$ROOT/skills/migrate/general/pristine-hashes.txt"
 miss=$(cut -f3 "$REALL" | grep -E '^(\.github/|azure-pipelines)' | sort -u | while IFS= read -r p; do
-  [ -f "$T/cpaths/g/$p" ] || [ -f "$T/cpaths/a/$p" ] || [ -f "$T/cpaths/f/$p" ] || echo "$p"; done)
+  [ -f "$T/cpaths/g/$p" ] || [ -f "$T/cpaths/a/$p" ] || [ -f "$T/cpaths/f/$p" ] || cut -f2 "$ROOT/skills/migrate/general/superseded-seeded.txt" | grep -qxF -- "$p" || echo "$p"; done)
 check "real list: every CI path is one tc-copy.sh writes" "" "$miss"
 check "real list: has the CI workflow path" 1 "$(cut -f3 "$REALL" | sort -u | grep -cx '.github/workflows/ci.yml')"
 # a pristine CI file gets REPLACE, an edited one MODIFIED, using the generated list

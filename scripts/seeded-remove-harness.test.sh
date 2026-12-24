@@ -112,6 +112,21 @@ suite() {
   has "already removed" "$OUT" "second run says already removed"
   survivors apply-twice
 
+  # pipeline files: a project refreshed or not may hold the old names, the new ones or both
+  fixture pipelines
+  mkdir -p "$D/azure-pipelines"
+  local f sep='' rows=''
+  for f in templatecentral-gates templatecentral-code-gates templatecentral-test-gates protostar-gates protostar-code-gates protostar-test-gates; do
+    echo "$f" > "$D/azure-pipelines/$f.yml"
+    rows="$rows$sep\"$f\":{\"path\":\"azure-pipelines/$f.yml\",\"origin_hash\":\"$(sha "$D/azure-pipelines/$f.yml")\"}"
+    sep=,
+  done
+  printf '{"seeded_files":{%s}}\n' "$rows" > "$D/.claude/harness.json"
+  run
+  for f in templatecentral-gates templatecentral-code-gates templatecentral-test-gates protostar-gates protostar-code-gates protostar-test-gates; do
+    has "would remove azure-pipelines/$f.yml" "$OUT" "pipeline files: $f.yml is offered for removal"
+  done
+
   fixture modified
   echo 'my edit' >> "$D/.claude/hooks/block.sh"
   run --apply

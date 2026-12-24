@@ -275,7 +275,7 @@ JOIN_STEP_RUN = ('set -euo pipefail\nif [ -z "$RESULTS" ]; then echo "::error::n
 LICENCE_SCAN_ELSEWHERE = {("github-py", "tests"), ("azure-py", "tests")}
 ONCE_CHECK = re.compile(r"ci-gates\.sh [a-z]+|check-licences\.sh|check-docs\.sh|gate-baselined\.sh (?:lint|types)|pytest|jscpd@|verify-harness\.sh(?!\x22)")
 ISOLATED_DEV_JOBS = {("github-py", "lint"), ("github-py", "tests"), ("azure-py", "lint"), ("azure-py", "tests")}
-GATES_INCLUDE = "azure-pipelines/templatecentral-gates.yml"
+GATES_INCLUDE = "azure-pipelines/protostar-gates.yml"
 class MergeKeyError(yaml.YAMLError):
     pass
 class UniqueKeyLoader(yaml.SafeLoader):
@@ -787,7 +787,7 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
               'needs': {'quality': [], 'test': [], 'coverage': ['test']},
               'gates': [('format, lint and typecheck', 'quality', 'bash', 'pnpm run check'),
                         ('jscpd', 'quality', 'bash', 'bash scripts/check-shared-gates.sh duplication'),
-                        ('gates include', 'quality', 'template', 'azure-pipelines/templatecentral-gates.yml'),
+                        ('gates include', 'quality', 'template', 'azure-pipelines/protostar-gates.yml'),
                         ('tests', 'test', 'bash', AZ_TEST),
                         ('shard upload', 'test', 'task', 'PublishPipelineArtifact@1'),
                         ('shard download', 'coverage', 'task', 'DownloadPipelineArtifact@2'),
@@ -807,10 +807,10 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                         ('dead code frontend packages', 'lint', 'bash', 'set -euo pipefail\n# A FastAPI root with a frontend folder: the dead-code gate runs knip there, so install the same folders it checks. With none, this does nothing.\nwhile IFS= read -r -d \'\' p <&3; do\n  if grep -Eq \'"(next|vite|@nestjs/core|knip)"\' "$p"; then\n    dir=$(dirname "$p")\n    pm=$(cd "$dir" && node -p \'String(require("./package.json").packageManager).split("+")[0]\')\n    if ! [[ $pm =~ ^pnpm@[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then echo "##vso[task.logissue type=error]$dir/package.json needs an exact packageManager (pnpm@x.y.z) so CI can install it for the dead-code gate"; exit 1; fi\n    npm install -g "$pm" < /dev/null\n    (cd "$dir" && pnpm install --frozen-lockfile < /dev/null)\n  fi\ndone 3< <(git ls-files -z -- \'package.json\' \'*/package.json\')\n'),
                         ('dead code', 'lint', 'bash', 'bash .claude/ci-gates.sh deadcode'),
                         ('jscpd', 'lint', 'bash', 'set -euo pipefail\n# shellcheck source=/dev/null\n. scripts/lib.sh\njscpd_roots .\nnpx --yes "jscpd@$(JSCPD_VERSION)" ${JSCPD_ROOTS[@]+"${JSCPD_ROOTS[@]}"}\n'),
-                        ('gates include', 'gates', 'template', 'azure-pipelines/templatecentral-gates.yml'),
+                        ('gates include', 'gates', 'template', 'azure-pipelines/protostar-gates.yml'),
                         ('tests', 'tests', 'bash', 'set -e; d=$(bash scripts/py-test-dirs.sh); read -r -a t < <(echo "$d"); if [ "${#t[@]}" -eq 0 ]; then exit 1; fi; python -m pytest "${t[@]}" --cov=src --cov-report=xml -q'),
                         ('changed-line coverage', 'tests', 'bash', 'bash .claude/ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"')]},
- 'azure-gates': {'file': 'azure/azure-pipelines/templatecentral-gates.yml',
+ 'azure-gates': {'file': 'azure/azure-pipelines/protostar-gates.yml',
                  'gates': [('Harness integrity', '(gates include)', 'bash', 'bash .claude/verify-harness.sh'),
                            ('Docs check (links and paths in README.md, AGENTS.md, docs/)',
                             '(gates include)',
@@ -1003,7 +1003,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                     {'task': 'Cache@2',
                                      'inputs': {'key': 'tc-tools | "$(Agent.OS)" | .claude/ci-gates.sh',
                                                 'path': '$(Pipeline.Workspace)/tc-tools'}},
-                                    {'template': 'azure-pipelines/templatecentral-gates.yml'},
+                                    {'template': 'azure-pipelines/protostar-gates.yml'},
                                     {'bash': 'pnpm run check'},
                                     {'bash': 'bash scripts/check-shared-gates.sh duplication'},
                                     {'bash': 'bash .claude/ci-gates.sh deadcode'}],
@@ -1183,7 +1183,7 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                'uv --no-config pip install --python .venv/bin/python --require-hashes -r requirements.txt\n'},
                       {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
                       {'bash': AZ_FRONT},
-                      {'template': 'azure-pipelines/templatecentral-gates.yml'}],
+                      {'template': 'azure-pipelines/protostar-gates.yml'}],
             'lint': [{'checkout': 'self', 'fetchDepth': 0},
                      {'task': 'UsePythonVersion@0', 'inputs': {'versionSpec': '3.14'}},
                      {'task': 'Cache@2', 'inputs': {'key': 'uv | "$(Agent.OS)" | requirements*.txt, uv.lock', 'path': '$(UV_CACHE_DIR)'}},
@@ -1414,7 +1414,7 @@ for host, rel in files.items():
             a, b = step_bounds(lines, n)
             if not any(re.match(r"^\s*if-no-files-found:\s*error\s*$", lines[k]) for k in range(a, b)):
                 errors.append(f"{rel}:{n + 1}: upload-artifact step must keep `if-no-files-found: error`")
-gates = "azure/azure-pipelines/templatecentral-gates.yml"
+gates = "azure/azure-pipelines/protostar-gates.yml"
 for i, l in enumerate(open(f"{root}/{gates}").read().split("\n")):
     code = re.sub(r"\s#\s.*$", "", l)
     if re.search(r"\|\||continue-on-error|succeededOrFailed\(|\balways\(\)", code):
@@ -1500,9 +1500,9 @@ mutate 'count step accepts zero tests (azure-ts)' azure-ts/azure-pipelines.yml '
 mutate 'shard step runs vitest on an idle shard (azure-ts)' azure-ts/azure-pipelines.yml 'if [ "$(shard)" -gt "$count" ]; then' 'if false; then' behaviour '[[ "$(run_case az 3 2)" == "0|3 2 2|none|0" ]] && echo 1 || echo 0'
 mutate 'shard step accepts zero test files (azure-ts)' azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" behaviour 'run_case az 1 0 | cut -c1'
 mutate "|| true mid-command before a following command (github-ts supplychain)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh supplychain' 'run: bash .claude/ci-gates.sh supplychain || true; echo done' static
-mutate "|| : mid-command (azure gates supplychain)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || : ; echo done' static
+mutate "|| : mid-command (azure gates supplychain)" azure/azure-pipelines/protostar-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || : ; echo done' static
 mutate "|| exit 0 after the jscpd step (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash scripts/check-shared-gates.sh duplication' 'run: bash scripts/check-shared-gates.sh duplication || exit 0' static
-mutate "|| exit 0 after supplychain (azure gates)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || exit 0' static
+mutate "|| exit 0 after supplychain (azure gates)" azure/azure-pipelines/protostar-gates.yml 'bash .claude/ci-gates.sh supplychain' 'bash .claude/ci-gates.sh supplychain || exit 0' static
 mutate "|| echo after the merge command (github-py pytest is the merge) " github-py/.github/workflows/ci.yml '--cov-report=xml -q' '--cov-report=xml -q || echo ignored' static
 gh_venv_line=$(cat <<'EOF'
           if [ -n "$(git ls-files .venv)" ]; then echo "::error::.venv is tracked by git; remove it (git rm -r --cached .venv): a committed environment is not trusted."; exit 1; fi\n
@@ -1631,10 +1631,10 @@ mutate "merge key in a job mapping (github-ts changelog)" github-ts/.github/work
 mutate "empty jobs mapping (github-py)" github-py/.github/workflows/ci.yml 'jobs:\n  # gates, lint' 'jobs: {}\nx-unused:\n  # gates, lint' static
 mutate "empty jobs list (azure-py)" azure-py/azure-pipelines.yml 'jobs:\n  - job: gates\n' 'jobs: []\nx-unused:\n  - job: gates\n' static
 mutate "empty stages list and no jobs (azure-ts)" azure-ts/azure-pipelines.yml 'jobs:\n' 'stages: []\nx-unused:\n' static
-mutate "condition: false on the secrets step (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '    displayName: Secret scan (gitleaks CLI, checksum-verified)' '    condition: false\n    displayName: Secret scan (gitleaks CLI, checksum-verified)' static
-mutate "enabled: false on the dependency step (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '    displayName: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)' '    enabled: false\n    displayName: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)' static
-mutate "quoted \"condition\" on the secrets step (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '    displayName: Secret scan (gitleaks CLI, checksum-verified)' '    "condition": false\n    displayName: Secret scan (gitleaks CLI, checksum-verified)' static
-mutate "continueOnError on the changelog step (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '    displayName: Changelog gate' '    continueOnError: true\n    displayName: Changelog gate' static
+mutate "condition: false on the secrets step (azure gates)" azure/azure-pipelines/protostar-gates.yml '    displayName: Secret scan (gitleaks CLI, checksum-verified)' '    condition: false\n    displayName: Secret scan (gitleaks CLI, checksum-verified)' static
+mutate "enabled: false on the dependency step (azure gates)" azure/azure-pipelines/protostar-gates.yml '    displayName: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)' '    enabled: false\n    displayName: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)' static
+mutate "quoted \"condition\" on the secrets step (azure gates)" azure/azure-pipelines/protostar-gates.yml '    displayName: Secret scan (gitleaks CLI, checksum-verified)' '    "condition": false\n    displayName: Secret scan (gitleaks CLI, checksum-verified)' static
+mutate "continueOnError on the changelog step (azure gates)" azure/azure-pipelines/protostar-gates.yml '    displayName: Changelog gate' '    continueOnError: true\n    displayName: Changelog gate' static
 mutate "step-level if: false on Dependency audit (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit' '      - if: false\n        name: Dependency audit' static
 mutate "step-level if: false on Harness integrity (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Harness integrity' '      - if: false\n        name: Harness integrity' static
 mutate "step-level if: false on Secret scan (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Secret scan' '      - if: false\n        name: Secret scan' static
@@ -1657,7 +1657,7 @@ mutate "condition: false on the Tests step (azure-py)" azure-py/azure-pipelines.
 mutate "timeoutInMinutes: 0 on the Tests step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Tests (this shard' '        timeoutInMinutes: 0\n        displayName: Tests (this shard' static
 mutate "job-level continue-on-error (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n    continue-on-error: true\n    needs: test\n' static
 mutate "job-level continueOnError (azure-py gates)" azure-py/azure-pipelines.yml '  - job: gates\n' '  - job: gates\n    continueOnError: true\n' static
-mutate "step include of an unchecked template (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml' '      - template: azure-pipelines/other.yml' static
+mutate "step include of an unchecked template (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/protostar-gates.yml' '      - template: azure-pipelines/other.yml' static
 mutate "if on the setup-uv step (github-py)" github-py/.github/workflows/ci.yml "      - uses: astral-sh/setup-uv@" "      - if: hashFiles('uv.lock') != ''\n        uses: astral-sh/setup-uv@" static
 mutate "continue-on-error on the setup-uv step (github-py)" github-py/.github/workflows/ci.yml "      - uses: astral-sh/setup-uv@" "      - continue-on-error: true\n        uses: astral-sh/setup-uv@" static
 mutate "join job if changed from always() (github-py)" github-py/.github/workflows/ci.yml "    if: always()\n" "    if: success()\n" static
@@ -1671,14 +1671,14 @@ mutate "tests job dropped from the pipeline (azure-py)" azure-py/azure-pipelines
 mutate "secret scan deleted (github-ts)" github-ts/.github/workflows/ci.yml "      - name: Secret scan (gitleaks CLI, checksum-verified)\\n        env:\\n          BASE_REF: \${{ github.base_ref }}\\n        run: bash .claude/ci-gates.sh secrets \"\$BASE_REF\"\\n" "" static
 mutate "dependency audit deleted (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' '' static
 mutate "harness integrity deleted (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Harness integrity\n        run: bash .claude/verify-harness.sh\n' '' static
-mutate "secret scan deleted (azure gates)" azure/azure-pipelines/templatecentral-gates.yml "  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\\n" "" static
-mutate "harness integrity deleted (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n' '' static
+mutate "secret scan deleted (azure gates)" azure/azure-pipelines/protostar-gates.yml "  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\\n" "" static
+mutate "harness integrity deleted (azure gates)" azure/azure-pipelines/protostar-gates.yml '  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n' '' static
 mutate "docs check deleted (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Docs check (links and paths in README.md, AGENTS.md, docs/)\n        run: bash scripts/check-docs.sh\n' '' static
 mutate "docs check deleted (github-py)" github-py/.github/workflows/ci.yml '      - name: Docs check (links and paths in README.md, AGENTS.md, docs/)\n        run: bash scripts/check-docs.sh\n' '' static
-mutate "docs check deleted (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n' '' static
+mutate "docs check deleted (azure gates)" azure/azure-pipelines/protostar-gates.yml '  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n' '' static
 mutate "test budget deleted (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n        run: bash .claude/ci-gates.sh testbudget\n' '' static
 mutate "test budget deleted (github-py)" github-py/.github/workflows/ci.yml '      - name: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n        run: bash .claude/ci-gates.sh testbudget\n' '' static
-mutate "test budget deleted (azure gates)" azure/azure-pipelines/templatecentral-gates.yml '  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n' '' static
+mutate "test budget deleted (azure gates)" azure/azure-pipelines/protostar-gates.yml '  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n' '' static
 mutate "test budget made non-failing (github-py)" github-py/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh testbudget' 'run: bash .claude/ci-gates.sh testbudget || true' static
 mutate "docs check made non-failing (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash scripts/check-docs.sh' 'run: bash scripts/check-docs.sh || true' static
 mutate "shard upload step deleted (azure-ts)" azure-ts/azure-pipelines.yml '      - task: PublishPipelineArtifact@1\n        inputs: { targetPath: shard, artifact: "vitest-shard-$(shard)" }\n        displayName: Publish shard report\n' "" static "required gate 'shard upload'"
@@ -1694,7 +1694,7 @@ mutate "shell: bash {0} on the dependency audit (github-ts)" github-ts/.github/w
 mutate "dependency audit run replaced by echo skip (github-ts)" github-ts/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh deps' 'run: echo skip' static
 mutate "extra needs edge on test (github-ts)" github-ts/.github/workflows/ci.yml '  test:\n    runs-on: ubuntu-latest\n' '  test:\n    needs: quality\n    runs-on: ubuntu-latest\n' static "job test must have needs"
 mutate "unlisted extra job (github-py)" github-py/.github/workflows/ci.yml '  changelog:\n' '  extra:\n    runs-on: ubuntu-latest\n    steps: []\n  changelog:\n' static
-mutate "gates include removed from the quality job (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '' static
+mutate "gates include removed from the quality job (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/protostar-gates.yml\n' '' static
 mutate "flow-style job mapping with a forbidden if (github-ts coverage)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage: { needs: test, if: false }\n  extra:\n    needs: test\n' static
 mutate "if-no-files-found: ignore on the shard upload (github-ts)" github-ts/.github/workflows/ci.yml 'if-no-files-found: error' 'if-no-files-found: ignore' static
 mutate "if-no-files-found removed from the shard upload (github-ts)" github-ts/.github/workflows/ci.yml '          if-no-files-found: error\n' '' static
@@ -1708,7 +1708,7 @@ mutate "jscpd step replaced (azure-ts)" azure-ts/azure-pipelines.yml '- bash: ba
 mutate "jscpd step replaced (azure-py)" azure-py/azure-pipelines.yml 'npx --yes "jscpd@' 'echo skipped #' static
 mutate "jscpd version range instead of exact (azure-py)" azure-py/azure-pipelines.yml 'JSCPD_VERSION: "5.4.3"' 'JSCPD_VERSION: "^5"' static
 mutate "supplychain step removed (github-py)" github-py/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh supplychain' 'run: echo skipped' static
-mutate "supplychain step removed (azure gates, used by azure-ts and azure-py)" azure/azure-pipelines/templatecentral-gates.yml 'bash .claude/ci-gates.sh supplychain' 'echo skipped' static
+mutate "supplychain step removed (azure gates, used by azure-ts and azure-py)" azure/azure-pipelines/protostar-gates.yml 'bash .claude/ci-gates.sh supplychain' 'echo skipped' static
 
 # 6b. pinned step options, defaults, step order, shard matrix, gate-include parameters
 mutate "working-directory on the diff-cover step (github-ts)" github-ts/.github/workflows/ci.yml '      - name: Changed-line coverage (>= 80%)\n        env:' '      - name: Changed-line coverage (>= 80%)\n        working-directory: docs\n        env:' static "differ from the pinned ordered list"
@@ -1718,13 +1718,13 @@ mutate "count comparison neutered (github-ts)" github-ts/.github/workflows/ci.ym
 mutate "|| true on the merge command (azure-ts)" azure-ts/azure-pipelines.yml "outputFile.json=report/merged.json" "outputFile.json=report/merged.json || true" static
 mutate "|| true on the merged report step (github-ts)" github-ts/.github/workflows/ci.yml "outputFile.json=report/merged.json" "outputFile.json=report/merged.json || true" static
 mutate "target on the merge step (azure-ts)" azure-ts/azure-pipelines.yml '        displayName: Merge shard reports (one run' '        target: host\n        displayName: Merge shard reports (one run' static "differ from the pinned ordered list"
-mutate "LABELS env changed on the changelog gate (azure gates)" "azure/azure-pipelines/templatecentral-gates.yml" "    displayName: Changelog gate\n    env: { LABELS: \$(LABELS) }" "    displayName: Changelog gate\n    env: { LABELS: skip-changelog }" "static" "differ from the pinned ordered list"
+mutate "LABELS env changed on the changelog gate (azure gates)" "azure/azure-pipelines/protostar-gates.yml" "    displayName: Changelog gate\n    env: { LABELS: \$(LABELS) }" "    displayName: Changelog gate\n    env: { LABELS: skip-changelog }" "static" "differ from the pinned ordered list"
 mutate "workflow-level defaults with a working-directory (github-ts)" github-ts/.github/workflows/ci.yml 'permissions: { contents: read }\n' 'permissions: { contents: read }\ndefaults:\n  run:\n    working-directory: docs\n' static "workflow-level defaults"
 mutate "job-level defaults with a working-directory (github-py gates)" github-py/.github/workflows/ci.yml '  gates:\n    runs-on: ubuntu-latest\n' '  gates:\n    defaults:\n      run:\n        working-directory: docs\n    runs-on: ubuntu-latest\n' static "key defaults must be None"
 mutate "job-level env added to the coverage job (github-ts)" github-ts/.github/workflows/ci.yml '  coverage:\n    needs: test\n' '  coverage:\n    env: { BASE_REF: HEAD }\n    needs: test\n' static "key env must be None"
 mutate "step inserted before the first gate (github-ts quality)" github-ts/.github/workflows/ci.yml '      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' '      - run: echo "{}" > .claude/dep-audit-allow.txt\n      - name: Dependency audit (high/critical; allowlist .claude/dep-audit-allow.txt)\n        run: bash .claude/ci-gates.sh deps\n' static "differ from the pinned ordered list"
-mutate "step inserted between install and the gates (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - bash: rm -f .jscpd.json\n      - template: azure-pipelines/templatecentral-gates.yml\n' static "differ from the pinned ordered list"
-mutate "gates reordered (azure gates, harness integrity after secret scan)" "azure/azure-pipelines/templatecentral-gates.yml" "  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\n" "  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\n  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n" "static" "differ from the pinned ordered list"
+mutate "step inserted between install and the gates (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/protostar-gates.yml\n' '      - bash: rm -f .jscpd.json\n      - template: azure-pipelines/protostar-gates.yml\n' static "differ from the pinned ordered list"
+mutate "gates reordered (azure gates, harness integrity after secret scan)" "azure/azure-pipelines/protostar-gates.yml" "  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\n" "  - bash: bash scripts/check-docs.sh\n    displayName: Docs check (links and paths in README.md, AGENTS.md, docs/)\n  - bash: bash .claude/ci-gates.sh testbudget\n    displayName: Test budget (test code <= 35 lines per 100 source lines, ADR-0001)\n  - bash: bash .claude/ci-gates.sh secrets \"\${SYSTEM_PULLREQUEST_TARGETBRANCH:-}\"\n    displayName: Secret scan (gitleaks CLI, checksum-verified)\n  - bash: bash .claude/verify-harness.sh\n    displayName: Harness integrity\n" "static" "differ from the pinned ordered list"
 mutate "gates reordered (github-py, secret scan before tests)" "github-py/.github/workflows/ci.yml" "      # PR: the PR's commits; push: full history\n      - name: Secret scan (gitleaks CLI, checksum-verified)\n        env:\n          BASE_REF: \${{ github.base_ref }}\n        run: bash .claude/ci-gates.sh secrets \"\$BASE_REF\"\n" "" "static"
 mutate "shorter shard list (github-ts)" "github-ts/.github/workflows/ci.yml" "shard: [1, 2, 3, 4]" "shard: [1]" "static" "key strategy must be"
 mutate "shorter shard matrix (azure-ts)" "azure-ts/azure-pipelines.yml" '        shard4: { shard: "4" }\n' "" "static" "key strategy must be"
@@ -1736,9 +1736,9 @@ mutate "empty shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "''|*
 mutate "oversized shard count allowed (azure-ts)" azure-ts/azure-pipelines.yml "|0*|??????????*)" "|0*)" static "required gate 'shard require'"
 mutate "zero test files no longer fails the shard (github-ts)" github-ts/.github/workflows/ci.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" static "required gate 'tests'"
 mutate "zero test files no longer fails the shard (azure-ts)" azure-ts/azure-pipelines.yml "''|*[!0-9]*|0*)" "''|*[!0-9]*)" static "required gate 'tests'"
-mutate "parameters passed to the gates include (azure-ts)" azure-ts/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - template: azure-pipelines/templatecentral-gates.yml\n        parameters: { skipDeps: true }\n' static "differ from the pinned ordered list"
-mutate "parameters passed to the gates include (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/templatecentral-gates.yml\n' '      - template: azure-pipelines/templatecentral-gates.yml\n        parameters: { runDeps: false }\n' static "differ from the pinned ordered list"
-mutate "parameters block declared in the gates include" azure/azure-pipelines/templatecentral-gates.yml 'steps:\n' 'parameters:\n  - name: runDeps\n    default: true\nsteps:\n' static "only a steps list"
+mutate "parameters passed to the gates include (azure-ts)" azure-ts/azure-pipelines.yml '      - template: azure-pipelines/protostar-gates.yml\n' '      - template: azure-pipelines/protostar-gates.yml\n        parameters: { skipDeps: true }\n' static "differ from the pinned ordered list"
+mutate "parameters passed to the gates include (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/protostar-gates.yml\n' '      - template: azure-pipelines/protostar-gates.yml\n        parameters: { runDeps: false }\n' static "differ from the pinned ordered list"
+mutate "parameters block declared in the gates include" azure/azure-pipelines/protostar-gates.yml 'steps:\n' 'parameters:\n  - name: runDeps\n    default: true\nsteps:\n' static "only a steps list"
 
 # 6c. supply chain: SHA pins, least-privilege token, no pull_request_target, no secret output, dependency review
 mutate "action pinned by tag instead of SHA (github-ts)" github-ts/.github/workflows/ci.yml 'uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0' 'uses: actions/setup-node@v7' static "full commit SHA"
@@ -1884,7 +1884,7 @@ gate_fixture() { # gate_fixture <dir> <ts|py> <github|azure>
     mkdir -p "$d/.github/workflows" && cp "$CI_DIR/github-$st/.github/workflows/ci.yml" "$d/.github/workflows/ci.yml"
   else
     mkdir -p "$d/azure-pipelines" && cp "$CI_DIR/azure-$st/azure-pipelines.yml" "$d/azure-pipelines.yml"
-    cp "$CI_DIR/azure/azure-pipelines/templatecentral-gates.yml" "$d/azure-pipelines/templatecentral-gates.yml"
+    cp "$CI_DIR/azure/azure-pipelines/protostar-gates.yml" "$d/azure-pipelines/protostar-gates.yml"
   fi
   echo x > "$d/.claude/hooks/a.sh"
   h=$(shasum -a 256 "$d/.claude/hooks/a.sh" | cut -d' ' -f1)
@@ -1923,7 +1923,7 @@ for st in ts py; do
     while IFS='|' read -r gid lh ci; do
       [[ -z "$gid" || "$gid" == \#* ]] && continue
       files=(lefthook.yml)
-      if [[ "$host" == github ]]; then files+=(.github/workflows/ci.yml); else files+=(azure-pipelines/templatecentral-gates.yml azure-pipelines.yml); fi
+      if [[ "$host" == github ]]; then files+=(.github/workflows/ci.yml); else files+=(azure-pipelines/protostar-gates.yml azure-pipelines.yml); fi
       for f in "${files[@]}"; do
         want=$ci; [[ "$f" == lefthook.yml ]] && want=$lh
         [[ "$want" == "-" ]] && continue

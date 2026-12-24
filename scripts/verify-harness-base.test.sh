@@ -387,7 +387,7 @@ LH_TS=$(wrapper_text "$SK/template/.lefthook/pre-push/harness-base" lefthook)
 LH_PY=$(wrapper_text "$SK/template/.lefthook/pre-push/harness-base" lefthook)
 CI_GH_TS=$(wrapper_text "$SK/template-ci/github-ts/.github/workflows/ci.yml" ci)
 CI_GH_PY=$(wrapper_text "$SK/template-ci/github-py/.github/workflows/ci.yml" ci)
-CI_AZ=$(wrapper_text "$SK/template-ci/azure/azure-pipelines/templatecentral-gates.yml" ci)
+CI_AZ=$(wrapper_text "$SK/template-ci/azure/azure-pipelines/protostar-gates.yml" ci)
 for w in LH_TS LH_PY CI_GH_TS CI_GH_PY CI_AZ; do
   if [ -n "${!w}" ]; then check 0 0 "wrapper $w text found"; else check 0 1 "wrapper $w text found"; fi
   # The text is the step body only: a sibling key such as displayName must not leak into it.
