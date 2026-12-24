@@ -779,6 +779,33 @@ add_row "$D" lefthook.yml "$(sha "$D/.claude/.harness-base/lefthook.yml")"
 commit_all "$D"
 cs; check 1 "$EC" "R1c: a base copy whose row hash is not what HEAD holds is counted ($OUT)"
 
+# R1d a .claude hook row that seeded-paths.txt does not list (block-no-verify.sh): the live file equals its row and is not counted, so its byte-identical 900-line base copy is not counted either.
+adopt r1d
+add_root "$D" "${ROOTS[@]}"
+mkdir -p "$D/.claude/hooks" "$D/.claude/.harness-base/.claude/hooks"
+lines 900 "$D/.claude/hooks/block-no-verify.sh"
+cp "$D/.claude/hooks/block-no-verify.sh" "$D/.claude/.harness-base/.claude/hooks/block-no-verify.sh"
+add_row "$D" .claude/hooks/block-no-verify.sh "$(sha "$D/.claude/hooks/block-no-verify.sh")"
+commit_all "$D"
+cs; check 0 "$EC" "R1d: the base copy of an unlisted .claude hook is not counted ($OUT)"
+# R1e the same with the live file edited after the row was written: the copy differs from the live file, so it counts.
+adopt r1e
+add_root "$D" "${ROOTS[@]}"
+mkdir -p "$D/.claude/hooks" "$D/.claude/.harness-base/.claude/hooks"
+lines 400 "$D/.claude/hooks/block-no-verify.sh"
+cp "$D/.claude/hooks/block-no-verify.sh" "$D/.claude/.harness-base/.claude/hooks/block-no-verify.sh"
+add_row "$D" .claude/hooks/block-no-verify.sh "$(sha "$D/.claude/hooks/block-no-verify.sh")"
+echo edit >> "$D/.claude/hooks/block-no-verify.sh"
+commit_all "$D"
+cs; check 1 "$EC" "R1e: a base copy that is not the live file counts ($OUT)"
+# R1f a real file under a folder merely named .harness-base outside .claude/ counts.
+adopt r1f
+add_root "$D" "${ROOTS[@]}"
+mkdir -p "$D/docs/.harness-base"
+lines 900 "$D/docs/.harness-base/x"
+commit_all "$D"
+cs; check 1 "$EC" "R1f: a .harness-base folder outside .claude/ is counted ($OUT)"
+
 # R2c the legitimate manifest of an adoption with the root files still passes.
 adopt r2c
 add_root "$D" "${ROOTS[@]}"

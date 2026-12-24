@@ -1,0 +1,1 @@
+- On the first push of a harness adoption or refresh, the change-size check no longer counts the `.claude/.harness-base` copy of a `.claude/` harness file that `.claude/seeded-paths.txt` does not list, such as `.claude/hooks/block-no-verify.sh`. The copy must still match the file, and `scripts/` and `.lefthook/` files still need to be listed.
