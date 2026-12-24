@@ -293,7 +293,7 @@ adoption_manifest_entries() {
   hj=$(printf '%s\n' "$hj" | tr -d '\r')
   allow=$'\n'$(printf '%s\n' "$allow" | tr -d '\r')$'\n'
   while IFS=' ' read -r h p; do
-    case "$p" in /* | *..* | ./* | */./* | *//* | "") continue ;; esac
+    case "$p" in /* | *..* | ./* | */./* | *//* | */ | */. | "") continue ;; esac
     ok=0
     case "$p" in
       scripts/*/*) ;;
