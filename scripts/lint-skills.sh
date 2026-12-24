@@ -34,12 +34,12 @@ FAILED=0
 #
 # v5.0.0 — seeded project skills use directory form `.claude/skills/<name>/SKILL.md`. Flat skill
 # files are silently ignored by Claude Code (flat files only work under `.claude/commands/`).
-# Projects seeded below v5.0.0 must run `templatecentral:migrate` to convert them.
+# Projects seeded below v5.0.0 must run `protostar:migrate` to convert them.
 #
 # v6.0.0 — settings.json hooks use the exec form `"command": "<bin>", "args": [...]` with
 # `${CLAUDE_PROJECT_DIR}`-anchored script paths; an array-valued `"command": [...]` is silently
 # ignored by Claude Code. Projects marked below v6.0.0 carry inert hooks and must re-sync
-# settings.json + hooks from the harness kit via `templatecentral:migrate`.
+# settings.json + hooks from the harness kit via `protostar:migrate`.
 HARNESS_SCHEMA_VERSION="6.0.0"
 
 fail() { echo "FAIL: $*"; FAILED=1; }
@@ -220,24 +220,24 @@ check_no_comment_narration() {
 check_no_ghost_agent_names() {
   # Ghost agent / skill names that must never appear as invocations in skill files:
   #   shared-(build|review|test|update|cleanup)-agent → de-registered; use the cat-path contract
-  #   <stack>-scaffold → templatecentral:scaffold
-  #   templatecentral:shared-migrate, shared-migrate-database → templatecentral:migrate
-  #   templatecentral:shared-audit → /tc-audit
-  #   shared-code-standards / <stack>-code-standards → templatecentral:standards
-  #   nextjs-add-auth → templatecentral:add (auth)
-  #   templatecentral:(build|test|review|cleanup) — utilities with no `name:` frontmatter, so they
+  #   <stack>-scaffold → protostar:scaffold
+  #   protostar:shared-migrate, shared-migrate-database → protostar:migrate
+  #   protostar:shared-audit → /tc-audit
+  #   shared-code-standards / <stack>-code-standards → protostar:standards
+  #   nextjs-add-auth → protostar:add (auth)
+  #   protostar:(build|test|review|cleanup) — utilities with no `name:` frontmatter, so they
   #     cannot be invoked as skills; reference them as
   #     `<name> utility (cat skills/<name>/SKILL.md via plugin root)`
-  #   templatecentral:(audit|write-skill) — repo-internal project skills (.claude/skills/), not
+  #   protostar:(audit|write-skill) — repo-internal project skills (.claude/skills/), not
   #     shipped; use /tc-audit and /tc-write-skill
-  # Legitimate shipped registered skills: templatecentral:scaffold, :add, :migrate, :standards.
+  # Legitimate shipped registered skills: protostar:scaffold, :add, :migrate, :standards.
   # audit/implementation.md and CONVENTIONS.md are excluded — they document the banned names.
   header "Ghost agent / skill names"
   # shellcheck disable=SC2016  # literal backticks/colons are regex content, not shell expansions
   report "$(scan -E \
-    '`shared-(build|review|test|update|cleanup)-agent`|templatecentral:(fastapi|nestjs|nextjs|vite-react)-scaffold|templatecentral:shared-migrate|`shared-migrate-database`|templatecentral:shared-audit|`shared-code-standards`|`(fastapi|nestjs|nextjs|vite-react)-code-standards`|`nextjs-add-auth`|templatecentral:(build|test|review|cleanup|audit|write-skill)' \
+    '`shared-(build|review|test|update|cleanup)-agent`|protostar:(fastapi|nestjs|nextjs|vite-react)-scaffold|protostar:shared-migrate|`shared-migrate-database`|protostar:shared-audit|`shared-code-standards`|`(fastapi|nestjs|nextjs|vite-react)-code-standards`|`nextjs-add-auth`|protostar:(build|test|review|cleanup|audit|write-skill)' \
     'audit/implementation' 'CONVENTIONS\.md')" \
-    "Ghost agent/skill name — templatecentral:(build|test|review|cleanup) are de-registered utilities (load via cat-path). templatecentral:audit / :write-skill moved to repo-internal project skills /tc-audit / /tc-write-skill (.claude/skills/) and must not be referenced from shipped skills/. Registered shipped skills (invoke normally): templatecentral:scaffold, :add, :migrate, :standards" \
+    "Ghost agent/skill name — protostar:(build|test|review|cleanup) are de-registered utilities (load via cat-path). protostar:audit / :write-skill moved to repo-internal project skills /tc-audit / /tc-write-skill (.claude/skills/) and must not be referenced from shipped skills/. Registered shipped skills (invoke normally): protostar:scaffold, :add, :migrate, :standards" \
     "No ghost agent/skill names"
 }
 
@@ -1199,7 +1199,7 @@ PY
 
 check_ref_header_prereq_suffix() {
   # CONVENTIONS §4: a ref file's prereq must state how it is loaded — ending with
-  # "— it is loaded at runtime by the templatecentral:<skill> skill" (or noting it is a
+  # "— it is loaded at runtime by the protostar:<skill> skill" (or noting it is a
   # de-registered agent utility). The bare "Do not invoke this file directly." form tends to
   # drift back in; this locks the full form so routing intent stays self-documenting. TIMELESS.
   header "Ref-header prereq carries the §4 'loaded at runtime by' clause"
@@ -1211,12 +1211,12 @@ check_ref_header_prereq_suffix() {
     FNR <= 6 {
       if (index($0, "<!-- ref:")) ref = 1
       if (index($0, "prereq:")) prereq = 1
-      if (index($0, "loaded at runtime by the templatecentral:") \
+      if (index($0, "loaded at runtime by the protostar:") \
           || tolower($0) ~ /de-registered|agent utilit|catted directly/) ok = 1
     }
     END { flush() }' {} + 2>/dev/null)
   report "$bad" \
-    "Ref-header prereq missing the §4 'loaded at runtime by the templatecentral:<skill> skill' clause" \
+    "Ref-header prereq missing the §4 'loaded at runtime by the protostar:<skill> skill' clause" \
     "All ref-header prereqs carry the §4 'loaded at runtime by' clause"
 }
 

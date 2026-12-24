@@ -14,25 +14,25 @@ Detect from project files before routing. Look in a subdirectory if needed (e.g.
 | `fastapi` in `pyproject.toml` or `requirements.txt` | fastapi |
 | `nest-cli.json` or `@nestjs/core` in package.json | nestjs |
 
-If ambiguous → ask. For a **new** project with no stack named, `templatecentral:scaffold` recommends one from the use-case (see its Step 0) — don't guess. Meta-tasks (auditing templateCentral itself) stay with the orchestrator.
+If ambiguous → ask. For a **new** project with no stack named, `protostar:scaffold` recommends one from the use-case (see its Step 0) — don't guess. Meta-tasks (auditing templateCentral itself) stay with the orchestrator.
 
 ## Skill Routing
 
 | Intent | Skill |
 |--------|-------|
-| New project from scratch | `templatecentral:scaffold` |
-| Add capability to existing project | `templatecentral:add` |
-| Adopt an existing project / retrofit the harness into a project built without templateCentral | `templatecentral:migrate` |
-| DB migration or framework upgrade | `templatecentral:migrate` |
+| New project from scratch | `protostar:scaffold` |
+| Add capability to existing project | `protostar:add` |
+| Adopt an existing project / retrofit the harness into a project built without templateCentral | `protostar:migrate` |
+| DB migration or framework upgrade | `protostar:migrate` |
 | Verify build compiles | run the stack's check command (`pnpm build && pnpm check`; fastapi `ruff check src/ && python -m pyright src/`) |
 | Write and run tests | test utility (`cat skills/test/SKILL.md` via plugin root) |
 | Code review | review utility (`cat skills/review/SKILL.md` via plugin root) |
-| Standards drift check / validation patterns | `templatecentral:standards` |
+| Standards drift check / validation patterns | `protostar:standards` |
 | Full ecosystem + accuracy audit (repo-internal) | `/tc-audit` (project skill in `.claude/skills/`) |
 | Remove example code / task planning | cleanup utility (`cat skills/cleanup/SKILL.md` via plugin root) |
 | Write a new templateCentral skill (repo-internal) | `/tc-write-skill` (project skill in `.claude/skills/`) |
 
-## `templatecentral:add` capabilities
+## `protostar:add` capabilities
 
 `auth` · `database` · `page` · `feature` · `endpoint` · `form` · `integration` · `test` · `logging` · `error-handling` · `pagination` · `mutation-testing` · `ai-security` · `documentation` · `redaction`
 
@@ -51,10 +51,10 @@ templateCentral seeds project-scoped skills into every scaffolded project. Under
 | Plugin | `<plugin>/skills/` | `<plugin>:<name>` | namespaced, no conflict |
 
 **Key facts:**
-- Plugin skills (`templatecentral:*`) are namespaced — they never conflict with project or user skills
+- Plugin skills (`protostar:*`) are namespaced — they never conflict with project or user skills
 - Project skills (`.claude/skills/`) are invoked without namespace (e.g., `/next-verify`); per current official docs, user (personal) skills override project skills when names collide — name seeded project skills distinctively to avoid collisions
 - A project skill is a **directory** with `SKILL.md` as its entrypoint (`.claude/skills/<name>/SKILL.md`) — flat `.claude/skills/<name>.md` files are silently ignored
-- templateCentral seeds project skills for project-specific workflows; the scaffolded AGENTS.md instructs agents to check `.claude/skills/` first for project workflows, then use `templatecentral:*` for framework-level operations
+- templateCentral seeds project skills for project-specific workflows; the scaffolded AGENTS.md instructs agents to check `.claude/skills/` first for project workflows, then use `protostar:*` for framework-level operations
 - As the project grows, agents should create new project skills for any workflow repeated more than once
 
 ## CLAUDE.md and subagents

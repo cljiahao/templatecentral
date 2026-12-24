@@ -1,6 +1,6 @@
 <!-- ref: migrate/general/harness-refresh.md
      loaded-by: migrate/SKILL.md
-     prereq: The project already has .claude/harness.json (seeded by any plugin version). Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: The project already has .claude/harness.json (seeded by any plugin version). Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Refresh the harness of a seeded project
 

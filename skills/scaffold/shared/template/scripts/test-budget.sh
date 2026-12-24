@@ -79,7 +79,7 @@ esac
 
 # resolve_base (protostar.base) comes from the seeded lib.sh; a missing lib.sh fails closed, as in the other gates.
 case "$0" in */*) libdir=${0%/*} ;; *) libdir=. ;; esac
-. "$libdir/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
+. "$libdir/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate"
 declare -F resolve_base > /dev/null || die "scripts/lib.sh is empty or incomplete"
 
 for tool in awk mktemp rm tr sed grep find; do

@@ -1,6 +1,6 @@
 <!-- ref: standards/validation-patterns/patterns.md
      loaded-by: standards/SKILL.md
-     prereq: Stack identified. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Stack identified. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 ## Zod Pattern Library (Reusable)
 
 Shared Zod 4 schemas for the TS stacks (NestJS wraps them with `createZodDto`); FastAPI's Pydantic equivalents are in `fastapi.md`. The **Rules** apply to every stack.

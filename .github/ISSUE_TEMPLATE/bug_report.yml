@@ -19,7 +19,7 @@ body:
     id: skill
     attributes:
       label: Skill
-      placeholder: "e.g. templatecentral:scaffold, templatecentral:add (auth)"
+      placeholder: "e.g. protostar:scaffold, protostar:add (auth)"
     validations:
       required: true
   - type: textarea

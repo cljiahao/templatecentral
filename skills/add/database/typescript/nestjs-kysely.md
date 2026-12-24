@@ -1,6 +1,6 @@
 <!-- ref: add/database/typescript/nestjs-kysely.md
      loaded-by: add/database/typescript.md → add/SKILL.md
-     prereq: Stack = NestJS, ORM = Kysely (SQL, supports standard + AWS IAM auth). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = NestJS, ORM = Kysely (SQL, supports standard + AWS IAM auth). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## NestJS + Kysely (SQL)
 
 Kysely: a type-safe SQL query builder, password auth by default. IAM auth and auth-stub completion are sibling add-ons (`nestjs-kysely-iam.md`, `nestjs-kysely-auth.md`).
@@ -188,6 +188,6 @@ pnpm check && pnpm build && pnpm test && pnpm test:e2e
 ## Rules
 
 - **Kysely**: Write manual `up`/`down` migration files in `src/database/migrations/`, named `NNN_<description>.ts` with the next unused number — Kysely runs them in name order and fails on a file that sorts before an executed one. Use `kysely-codegen` to regenerate types after schema changes. For IAM auth, install `@aws-sdk/rds-signer` and use the IAM variant constructor from `nestjs-kysely-iam.md`; query code is unchanged.
-- **Auth integration** — if `templatecentral:add` (auth) ran first, `nestjs-kysely-auth.md` replaces its 501 stubs; it is loaded alongside this guide, not from it.
+- **Auth integration** — if `protostar:add` (auth) ran first, `nestjs-kysely-auth.md` replaces its 501 stubs; it is loaded alongside this guide, not from it.
 
 ---

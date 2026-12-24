@@ -22,19 +22,19 @@ What ships: App Router, shadcn/ui, TanStack Query, Vitest, ESLint, Prettier, Doc
 **Add auth after scaffolding:**
 ```
 User: add authentication
-→ templatecentral:add
+→ protostar:add
 ```
 
 **Add a database:**
 ```
 User: add a PostgreSQL database with Drizzle
-→ templatecentral:add
+→ protostar:add
 ```
 
 **Add a page:**
 ```
 User: add a settings page
-→ templatecentral:add
+→ protostar:add
 ```
 
 ---
@@ -50,19 +50,19 @@ What ships: layered `src/` layout, pydantic-settings config, structlog, Ruff, py
 **Add JWT auth (argon2 hashing; stubbed until a database exists):**
 ```
 User: add authentication
-→ templatecentral:add
+→ protostar:add
 ```
 
 **Add a database (completes the auth stub):**
 ```
 User: add a PostgreSQL database with SQLAlchemy
-→ templatecentral:add
+→ protostar:add
 ```
 
 **Auth + database together — order matters:**
 ```
 User: add auth and a database
-→ templatecentral:add (auth first, then database)
+→ protostar:add (auth first, then database)
 ```
 
 ---
@@ -78,13 +78,13 @@ What ships: Fastify adapter, nestjs-zod, Vitest, ESLint, Docker.
 **Add an endpoint (NestJS module):**
 ```
 User: add a users endpoint
-→ templatecentral:add
+→ protostar:add
 ```
 
 **Add auth:**
 ```
 User: add authentication
-→ templatecentral:add
+→ protostar:add
 ```
 
 ---
@@ -100,13 +100,13 @@ What ships: React 19, TanStack Query, shadcn/ui, React Hook Form, Zod, Vitest, D
 **Add a page:**
 ```
 User: add a settings page
-→ templatecentral:add
+→ protostar:add
 ```
 
 **Add a component (routed via feature):**
 ```
 User: add a data table component
-→ templatecentral:add
+→ protostar:add
 ```
 
 ---
@@ -115,13 +115,13 @@ User: add a data table component
 
 ```
 User: scaffold a Next.js frontend and a FastAPI backend
-→ templatecentral:scaffold (run twice — once per project)
+→ protostar:scaffold (run twice — once per project)
 
 User: connect the frontend to the backend
-→ templatecentral:add (integration)
+→ protostar:add (integration)
 
 User: check the frontend and backend types agree
-→ templatecentral:standards (full-stack-pairing)
+→ protostar:standards (full-stack-pairing)
 ```
 
 ---
@@ -130,7 +130,7 @@ User: check the frontend and backend types agree
 
 ```
 User: add mutation testing
-→ templatecentral:add
+→ protostar:add
 ```
 
 Adds StrykerJS (TypeScript stacks) or mutmut (FastAPI). Report-only by default — never blocks CI.
@@ -142,7 +142,7 @@ See the generated `stryker.config.mjs` or `pyproject.toml [tool.mutmut]` for con
 
 ```
 User: check for drift
-→ templatecentral:standards
+→ protostar:standards
 ```
 
 Checks whether dependencies, patterns, and conventions still match current templateCentral standards — run it at the start of a session on an existing project.

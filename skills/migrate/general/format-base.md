@@ -1,6 +1,6 @@
 <!-- ref: migrate/general/format-base.md
      loaded-by: migrate/general/implementation.md, migrate/general/harness-refresh.md
-     prereq: Before anything is written, on an adoption or on a refresh whose format check fails. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Before anything is written, on an adoption or on a refresh whose format check fails. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 # Format on the base first
 
 Do this before any other adoption step, before Phase 3 A step 1 of an adoption, and before the `--apply` of a refresh. The seeded format check (`prettier --check .`, `ruff format --check`) has no baseline, and inside the adoption pull request the comments gate and diff-cover judge every reformatted line as changed. So the formatting lands on the base in a pull request that holds only formatting, and the adoption branch is cut after it. A project that already passes the check, or whose run below changes nothing, skips this section.

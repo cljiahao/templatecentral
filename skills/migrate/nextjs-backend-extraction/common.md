@@ -1,6 +1,6 @@
 <!-- ref: migrate/nextjs-backend-extraction/common.md
      loaded-by: migrate/nextjs-backend-extraction/fastapi.md + migrate/nextjs-backend-extraction/nestjs.md → migrate/SKILL.md
-     prereq: Shared phases for Next.js backend extraction. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Shared phases for Next.js backend extraction. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Next.js Backend Extraction — Shared Phases
 
@@ -22,7 +22,7 @@ Run each check in order from the Next.js project root.
 **1a. Verify templateCentral marker**
 
 Read `AGENTS.md`. If neither `<!-- protostar: nextjs@` nor the older `<!-- templateCentral: nextjs@` is on line 1, exit:
-> "This skill requires a Next.js project scaffolded with templatecentral:scaffold. No changes made."
+> "This skill requires a Next.js project scaffolded with protostar:scaffold. No changes made."
 
 **1b. Read project name**
 
@@ -42,7 +42,7 @@ List every file under `src/integrations/` not collected in 1d.
 
 **1f. Detect database**
 
-Record the first match (these are the files `templatecentral:add (database)` creates):
+Record the first match (these are the files `protostar:add (database)` creates):
 
 | Signal | DB layer |
 |---|---|

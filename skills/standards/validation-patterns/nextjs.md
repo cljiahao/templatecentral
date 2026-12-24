@@ -1,9 +1,9 @@
 <!-- ref: standards/validation-patterns/nextjs.md
      loaded-by: standards/SKILL.md
-     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 ### Next.js (TypeScript + React + Zod)
 
-Import shared schemas (`emailSchema`, `paginationSchema`, `fileUploadSchema`, …) from `src/lib/validation/schemas.ts` (`patterns.md`). The routes rely on `handleApiError`'s `ZodError` branch (400 + `fieldErrors` + `VALIDATION_ERROR`) from `templatecentral:add (error-handling)`; the scaffold default maps a `ZodError` to 500.
+Import shared schemas (`emailSchema`, `paginationSchema`, `fileUploadSchema`, …) from `src/lib/validation/schemas.ts` (`patterns.md`). The routes rely on `handleApiError`'s `ZodError` branch (400 + `fieldErrors` + `VALIDATION_ERROR`) from `protostar:add (error-handling)`; the scaffold default maps a `ZodError` to 500.
 
 **1. Forms**
 
@@ -15,13 +15,13 @@ Hand-rolled inputs need `aria-invalid` plus `aria-describedby` pointing at a `ro
 
 **2. API Route with Request Body Validation**
 
-> **Never name a route segment under `/api/auth/`.** better-auth (`templatecentral:add (auth)`) owns the catch-all `src/app/api/auth/[...all]/route.ts`; a static sibling there would bypass its handling and rate limiting. Hence `/api/sessions`.
+> **Never name a route segment under `/api/auth/`.** better-auth (`protostar:add (auth)`) owns the catch-all `src/app/api/auth/[...all]/route.ts`; a static sibling there would bypass its handling and rate limiting. Hence `/api/sessions`.
 
 Routes call `schema.safeParse(await request.json())` and return `handleApiError(msg, parsed.error)` on failure; its `ZodError` branch emits the 400 + `fieldErrors` + `VALIDATION_ERROR` shape. Wrap handlers in `withLogging`.
 
 **3. Query Parameter Validation**
 
-`searchParams.get()` returns `null` for a missing param and `z.coerce.number()` turns `null` into `0`, so coalesce each value with `?? undefined` before `paginationSchema.safeParse` for `.default()` to apply. Check `sort` against a field whitelist before it reaches an ORM `orderBy` (`templatecentral:add (pagination)` provides `parseSortParam`).
+`searchParams.get()` returns `null` for a missing param and `z.coerce.number()` turns `null` into `0`, so coalesce each value with `?? undefined` before `paginationSchema.safeParse` for `.default()` to apply. Check `sort` against a field whitelist before it reaches an ORM `orderBy` (`protostar:add (pagination)` provides `parseSortParam`).
 
 **4. File Upload Validation**
 
@@ -105,7 +105,7 @@ export const POST = withLogging(async (request) => {
 
 **5. External API Response Validation**
 
-Shape only; `templatecentral:add (integration)` owns the real layer (`src/integrations/services/github-service.ts`). Encode every interpolated path segment (`encodeURIComponent`), throw `APIError` on a non-ok status, then `safeParse` the JSON. On a parse failure log `z.flattenError(parsed.error).fieldErrors` through `logError` and throw a generic `APIError` with status 502; never put the field detail in the thrown message.
+Shape only; `protostar:add (integration)` owns the real layer (`src/integrations/services/github-service.ts`). Encode every interpolated path segment (`encodeURIComponent`), throw `APIError` on a non-ok status, then `safeParse` the JSON. On a parse failure log `z.flattenError(parsed.error).fieldErrors` through `logError` and throw a generic `APIError` with status 502; never put the field detail in the thrown message.
 
 ## Rules
 

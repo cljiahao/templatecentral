@@ -1,6 +1,6 @@
 <!-- ref: standards/code-standards/comments.md
      loaded-by: standards/SKILL.md
-     prereq: Stack identified. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Stack identified. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 ## Comment Hygiene (all stacks)
 
 Shared policy for `code-standards/<stack>.md`; applies to `#`, `//`, docstrings and JSDoc.

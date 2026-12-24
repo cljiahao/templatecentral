@@ -1,6 +1,6 @@
 <!-- ref: add/redaction/hook-python.md
      loaded-by: add/redaction/implementation.md → add/SKILL.md
-     prereq: Stack is FastAPI (Python hook runtime); add (redaction) Steps 0–2 done. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack is FastAPI (Python hook runtime); add (redaction) Steps 0–2 done. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Redaction hooks — Python runtime (FastAPI)
 
 **Part A** (masking hook) applies at implementation.md Step 3; **Part B** (`user-prompt-guard` warning) at Step 6.

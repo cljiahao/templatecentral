@@ -1,6 +1,6 @@
 <!-- ref: add/endpoint/fastapi.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified as FastAPI. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack identified as FastAPI. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 # Add a FastAPI Endpoint
 
@@ -129,7 +129,7 @@ def test_create_my_thing_success(client: TestClient) -> None:
     assert response.json()["result"] == "VALUE"
 ```
 
-When the route is protected (see Rules), pass the `auth_headers` fixture from `templatecentral:add` (auth) and keep one 401 test for the route (a shared guard is tested once, not per route):
+When the route is protected (see Rules), pass the `auth_headers` fixture from `protostar:add` (auth) and keep one 401 test for the route (a shared guard is tested once, not per route):
 
 ```python
 def test_create_my_thing_success(

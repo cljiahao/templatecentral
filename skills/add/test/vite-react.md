@@ -1,6 +1,6 @@
 <!-- ref: add/test/vite-react.md
      loaded-by: add/SKILL.md
-     prereq: Stack = Vite + React. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = Vite + React. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Vite + React
 
 Apply the test-value rule (`docs/CONSTITUTION.md` §4).
@@ -9,7 +9,7 @@ Apply the test-value rule (`docs/CONSTITUTION.md` §4).
 
 **Context check:** Confirm `src/features/` or `src/components/` contains at least
 one `.tsx` file. If not, stop and tell the user: "No components or features found. Add some
-using `templatecentral:add` (feature) or `templatecentral:add` (component)
+using `protostar:add` (feature) or `protostar:add` (component)
 first, then return here."
 
 ### Test Structure

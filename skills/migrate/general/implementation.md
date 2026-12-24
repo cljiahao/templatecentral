@@ -1,6 +1,6 @@
 <!-- ref: migrate/general/implementation.md
      loaded-by: migrate/SKILL.md
-     prereq: Migration workflow. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Migration workflow. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Migrate or Adopt Project
 
@@ -96,7 +96,7 @@ B) Light adoption (fast)
    nothing else.
 
 C) Stop
-   Exit without changes. Run `templatecentral:scaffold` to start
+   Exit without changes. Run `protostar:scaffold` to start
    a fresh project, or proceed manually.
 
 Which would you prefer? (A+pass / A / B / C)

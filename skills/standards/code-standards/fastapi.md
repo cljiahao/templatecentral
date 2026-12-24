@@ -1,6 +1,6 @@
 <!-- ref: standards/code-standards/fastapi.md
      loaded-by: standards/SKILL.md
-     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Stack = fastapi. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 ## FastAPI / Python
 
 ### Naming Conventions

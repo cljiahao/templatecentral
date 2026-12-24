@@ -1,6 +1,6 @@
 <!-- ref: migrate/nextjs-backend-extraction/fastapi.md
      loaded-by: migrate/nextjs-backend-extraction.md → migrate/SKILL.md
-     prereq: Stack = Next.js, target backend = FastAPI. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Stack = Next.js, target backend = FastAPI. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Next.js → FastAPI Backend Extraction
 

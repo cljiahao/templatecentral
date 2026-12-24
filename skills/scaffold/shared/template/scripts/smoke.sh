@@ -18,7 +18,7 @@ die() {
   exit 2
 }
 
-. "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
+. "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate"
 declare -F tc_lib_loaded > /dev/null || die "scripts/lib.sh is empty or incomplete"
 
 build_only=0
@@ -84,7 +84,7 @@ if [ -n "${SMOKE_START:-}" ]; then
   stack=custom
 else
   [ -z "${SMOKE_PATH:-}" ] || die "SMOKE_PATH needs SMOKE_START: the route belongs to the start command."
-  [ -f .claude/harness.json ] || die "$PWD/.claude/harness.json is missing, so the stack is unknown. Restore it with the harness refresh (templatecentral:migrate)."
+  [ -f .claude/harness.json ] || die "$PWD/.claude/harness.json is missing, so the stack is unknown. Restore it with the harness refresh (protostar:migrate)."
   stack=$(sed -n '/"stack"[[:space:]]*:/{s/^.*"stack"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p;q;}' .claude/harness.json) || die "cannot read .claude/harness.json"
   case "$stack" in
     nextjs)

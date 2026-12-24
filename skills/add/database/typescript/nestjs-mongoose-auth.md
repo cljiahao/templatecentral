@@ -1,9 +1,9 @@
 <!-- ref: add/database/typescript/nestjs-mongoose-auth.md
      loaded-by: add/database/typescript.md → add/SKILL.md
-     prereq: Stack = NestJS, ORM = Mongoose (MongoDB), auth stubs from templatecentral:add (auth) present (`src/modules/auth/auth.service.ts` exists). Loaded alongside nestjs-mongoose.md (C2 DatabaseModule must exist). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = NestJS, ORM = Mongoose (MongoDB), auth stubs from protostar:add (auth) present (`src/modules/auth/auth.service.ts` exists). Loaded alongside nestjs-mongoose.md (C2 DatabaseModule must exist). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Completing Auth Integration
 
-> **Only if `templatecentral:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
+> **Only if `protostar:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
 
 **Step A — Create `src/modules/auth/schemas/user.schema.ts`**
 

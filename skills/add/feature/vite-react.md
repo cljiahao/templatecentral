@@ -1,6 +1,6 @@
 <!-- ref: add/feature/vite-react.md
      loaded-by: add/SKILL.md
-     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 # Add a Feature Module
 
@@ -63,7 +63,7 @@ export const projectItemSchema = z.object({
 
 Export from barrel: `schemas/index.ts`
 
-Then the client and service. Call the backend through `ApiClient` (`src/lib/clients/api-client.ts`; create it from `templatecentral:standards (full-stack-pairing)` → Frontend HTTP Client if missing). It owns base URL, timeout, `APIError` mapping and, with auth, the session cookie and `X-CSRF-Token` — feature code never touches `fetch`, credentials or CSRF:
+Then the client and service. Call the backend through `ApiClient` (`src/lib/clients/api-client.ts`; create it from `protostar:standards (full-stack-pairing)` → Frontend HTTP Client if missing). It owns base URL, timeout, `APIError` mapping and, with auth, the session cookie and `X-CSRF-Token` — feature code never touches `fetch`, credentials or CSRF:
 
 ```ts
 // api/project-service.ts
@@ -96,13 +96,13 @@ export const ProjectService = {
 };
 ```
 
-`getAll` assumes an unpaginated `GET /projects` returning a bare array. Once `templatecentral:add (pagination)` is applied to the backend, that endpoint returns `{ data: { items, pagination } }`; update the service then, never keep both shapes.
+`getAll` assumes an unpaginated `GET /projects` returning a bare array. Once `protostar:add (pagination)` is applied to the backend, that endpoint returns `{ data: { items, pagination } }`; update the service then, never keep both shapes.
 
 Export from barrel: `api/index.ts`
 
 ### 5. Create Components (in `components/`)
 
-**Check the component library before writing UI** (`templatecentral:standards` → `code-standards/vite-react.md` → *Component Best Practices*). Prefer existing shadcn primitives and widgets (`custom-card`, `custom-dialog`, `custom-form-field`, `media-card`, `pill`, …) over new ones.
+**Check the component library before writing UI** (`protostar:standards` → `code-standards/vite-react.md` → *Component Best Practices*). Prefer existing shadcn primitives and widgets (`custom-card`, `custom-dialog`, `custom-form-field`, `media-card`, `pill`, …) over new ones.
 
 ```tsx
 // components/project-card.tsx

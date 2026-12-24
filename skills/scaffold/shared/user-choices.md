@@ -1,6 +1,6 @@
 <!-- ref: scaffold/shared/user-choices.md
      loaded-by: scaffold/SKILL.md Step 1
-     prereq: Stack identified and the Step 1 inputs settled. Do not invoke this file directly — it is loaded at runtime by the templatecentral:scaffold skill. -->
+     prereq: Stack identified and the Step 1 inputs settled. Do not invoke this file directly — it is loaded at runtime by the protostar:scaffold skill. -->
 
 # Scaffold Step 1 — user choices
 

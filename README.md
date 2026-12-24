@@ -43,9 +43,9 @@ Scaffold a new Next.js project at ~/projects/my-app
 
 Claude generates every file, installs dependencies, runs the verification gates and writes `AGENTS.md`. No stack in mind? Say *"scaffold me a new app"*. Claude asks a couple of use-case questions and recommends one of the four.
 
-Update later with `claude plugin update templatecentral`. This updates the plugin only. In a project it already seeded, ask Claude to run `templatecentral:migrate` to refresh the harness, then merge any `.templatecentral-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)).
+Update later with `claude plugin update templatecentral`. This updates the plugin only. In a project it already seeded, ask Claude to run `protostar:migrate` to refresh the harness, then merge any `.templatecentral-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)).
 
-> **Already have a project?** Ask Claude to run `templatecentral:migrate`. It adopts the harness, reuses pipelines that already run a check, and keeps your own rules in `.claude/hooks/local/`. A human then reviews and re-blesses the harness hashes; agents never regenerate them.
+> **Already have a project?** Ask Claude to run `protostar:migrate`. It adopts the harness, reuses pipelines that already run a check, and keeps your own rules in `.claude/hooks/local/`. A human then reviews and re-blesses the harness hashes; agents never regenerate them.
 
 ## Four stacks
 
@@ -58,11 +58,11 @@ Update later with `claude plugin update templatecentral`. This updates the plugi
 | Quality | Prettier, ESLint, lefthook, Vitest | Prettier, ESLint, lefthook, Vitest + Testing Library | Ruff, Pyright, pytest + httpx | Prettier, ESLint, lefthook, Vitest + e2e |
 | Ships as | Docker | Docker (Nginx) | Docker | Docker |
 
-Every stack also gets the harness, an integrity manifest (`.claude/harness.json`), shared CI gates for GitHub Actions and Azure Pipelines, and `AGENTS.md` + `CLAUDE.md` + `docs/CONSTITUTION.md`. Add more later with `templatecentral:add`:
+Every stack also gets the harness, an integrity manifest (`.claude/harness.json`), shared CI gates for GitHub Actions and Azure Pipelines, and `AGENTS.md` + `CLAUDE.md` + `docs/CONSTITUTION.md`. Add more later with `protostar:add`:
 
 `auth` · `database` · `page` · `feature` · `endpoint` · `form` · `integration` · `test` · `logging` · `error-handling` · `pagination` · `mutation-testing` · `ai-security` · `documentation` · `redaction`
 
-Mutation testing is opt-in. A new project does not run it by default: a full mutation run does not fit the pre-push budget (under 2 minutes), so that is an accepted gap until you run `templatecentral:add mutation-testing`, which seeds the gate script, its lefthook job, its `gates.txt` row and its CI step.
+Mutation testing is opt-in. A new project does not run it by default: a full mutation run does not fit the pre-push budget (under 2 minutes), so that is an accepted gap until you run `protostar:add mutation-testing`, which seeds the gate script, its lefthook job, its `gates.txt` row and its CI step.
 
 ## Why a harness
 
@@ -114,10 +114,10 @@ Four user-invocable skills:
 
 | Skill | What it does |
 |:---|:---|
-| `templatecentral:scaffold` | New Next.js, Vite + React, FastAPI or NestJS project from scratch |
-| `templatecentral:add` | Add a capability (auth, database, tests, pages, endpoints, forms, logging, …) to an existing project |
-| `templatecentral:standards` | Review code quality, naming, validation patterns, drift and full-stack type contracts |
-| `templatecentral:migrate` | Adopt the harness in a project built without templatecentral, upgrade to current conventions, switch the DB access layer, or extract a Next.js backend into NestJS / FastAPI |
+| `protostar:scaffold` | New Next.js, Vite + React, FastAPI or NestJS project from scratch |
+| `protostar:add` | Add a capability (auth, database, tests, pages, endpoints, forms, logging, …) to an existing project |
+| `protostar:standards` | Review code quality, naming, validation patterns, drift and full-stack type contracts |
+| `protostar:migrate` | Adopt the harness in a project built without templatecentral, upgrade to current conventions, switch the DB access layer, or extract a Next.js backend into NestJS / FastAPI |
 
 Three agent utilities, loaded internally and not invoked directly: `test`, `review`, `cleanup`.
 
@@ -149,7 +149,7 @@ Three agent utilities, loaded internally and not invoked directly: `test`, `revi
 
 Claude Code is the primary target. The skills follow the open [Agent Skills](https://agentskills.io) and [`AGENTS.md`](https://agents.md) standards, so they also run in other compliant tools. Only the Claude-Code-only in-agent hooks differ, and those stay enforced at commit and CI time.
 
-Other tools need each skill's `name` to match its folder, so generate a copy without the `templatecentral:` namespace:
+Other tools need each skill's `name` to match its folder, so generate a copy without the `protostar:` namespace:
 
 ```bash
 git clone https://github.com/cljiahao/templatecentral.git

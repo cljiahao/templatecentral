@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router';
 import { useAuth } from '../hooks/use-auth';
 import { DEV_USER } from './auth-provider';
 
-// The SSO and OAuth sign-in button slot is filled by templatecentral:add auth.
+// The SSO and OAuth sign-in button slot is filled by protostar:add auth.
 export function LoginCard() {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -31,7 +31,7 @@ export function LoginCard() {
         )}
         {!ENV.IS_DEV && (
           <p className="text-muted-foreground text-sm">
-            No sign-in provider is configured yet. Add one with templatecentral:add auth.
+            No sign-in provider is configured yet. Add one with protostar:add auth.
           </p>
         )}
       </div>

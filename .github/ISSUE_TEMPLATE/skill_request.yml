@@ -20,7 +20,7 @@ body:
     id: skill-name
     attributes:
       label: Proposed capability
-      placeholder: "e.g. templatecentral:add (websocket)"
+      placeholder: "e.g. protostar:add (websocket)"
     validations:
       required: true
   - type: textarea

@@ -85,7 +85,7 @@ Line 1 of every reference file is this block, with no blank line inside it:
 ```
 <!-- ref: <path relative to skills/>
      loaded-by: <SKILL.md, or router → SKILL.md for a 3-level file>
-     prereq: <what must be known first>. Do not invoke this file directly — it is loaded at runtime by the templatecentral:<skill> skill. -->
+     prereq: <what must be known first>. Do not invoke this file directly — it is loaded at runtime by the protostar:<skill> skill. -->
 ```
 
 - Utility reference files (test, review, cleanup) end `— it is catted by agents via skills/<name>/SKILL.md (de-registered agent utility).` instead.

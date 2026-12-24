@@ -1,6 +1,6 @@
 <!-- ref: migrate/frame-ancestors.md
      loaded-by: migrate/SKILL.md
-     prereq: Project scaffolded by templateCentral that must be framed by its parent portal: one from before 6.2.0, or one from 6.2.0 or later that still sets the earlier variable name. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Project scaffolded by templateCentral that must be framed by its parent portal: one from before 6.2.0, or one from 6.2.0 or later that still sets the earlier variable name. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Portal framing (`EMBED_PARENT_ORIGIN`)
 
@@ -32,7 +32,7 @@ Copy the named sections **verbatim** from these template files (under `<skill-di
    - **It exists without auth** (no `better-auth` import): make every response it returns go through
      `applyFrameProtection(req.nextUrl.pathname, res)`, and make sure its `matcher` covers every
      page and route (excluding at most `_next/static`, `_next/image` and `favicon.ico`).
-   - **It exists with auth** (`templatecentral:add (auth)`): rename its `proxy` function to
+   - **It exists with auth** (`protostar:add (auth)`): rename its `proxy` function to
      `async function route(req: NextRequest): Promise<Response>`, import `applyFrameProtection`, and add
      `export async function proxy(req: NextRequest) { return applyFrameProtection(req.nextUrl.pathname, await route(req)); }`
      — the shape in `add/auth/nextjs.md` step 4. Keep its matcher.

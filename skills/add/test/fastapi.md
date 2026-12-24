@@ -1,6 +1,6 @@
 <!-- ref: add/test/fastapi.md
      loaded-by: add/SKILL.md
-     prereq: Stack = FastAPI. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = FastAPI. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI
 
 **Policy**: Same-change pytest for new/changed API code (root `AGENTS.md`, `code-standards/`). Apply the test-value rule (`docs/CONSTITUTION.md` §4).
@@ -8,7 +8,7 @@
 ### Steps
 
 **Context check:** Confirm `src/api/routers/` contains at least one `.py` file. If not, stop and tell the user: "No routers found. Run
-`templatecentral:add` (endpoint) first, then return here."
+`protostar:add` (endpoint) first, then return here."
 
 ### Test Structure
 
@@ -47,7 +47,7 @@ def client() -> Generator[TestClient]:
         yield client
 ```
 
-After `templatecentral:add` (auth) or (database), the conftest seeds placeholder settings with `os.environ.setdefault(...)` and imports `app` inside the fixture — keep that shape: anything importing `core.config` at module top runs before the seeding and fails in CI, where there is no `src/.env`.
+After `protostar:add` (auth) or (database), the conftest seeds placeholder settings with `os.environ.setdefault(...)` and imports `app` inside the fixture — keep that shape: anything importing `core.config` at module top runs before the seeding and fails in CI, where there is no `src/.env`.
 
 Extend it for database tests by overriding dependencies:
 
