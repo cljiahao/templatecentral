@@ -232,13 +232,13 @@ ADOPT_ENTRIES
   printf '%s' "$out"
 }
 
-# manifest_field <json-text> <key>: prints the plain string value of the top-level "key" line and returns 0 only when the key occurs exactly once anywhere in the text (any value shape, so a second key cannot hide) and that one is a line of its own with a plain string value.
+# manifest_field <json-text> <key>: prints the plain string value of the top-level "key" line and returns 0 only when the key occurs exactly once anywhere in the text (any value shape, so a second key cannot hide) and that one is a line of its own, not nested inside another object or array, with a plain string value. Depth is counted from the brackets outside strings; a bare key line with no outer braces still reads. Will not catch: text that is not valid JSON in other ways.
 manifest_field() {
   local n
   n=$(printf '%s\n' "$1" | tr -d '\n' | grep -o "\"$2\"[[:space:]]*:" | wc -l | tr -d ' ')
   [ "$n" = 1 ] || return 1
   local v
-  v=$(printf '%s\n' "$1" | sed -n "s/^ *\"$2\": \"\([^\"]*\)\",\{0,1\}\$/\1/p") || return 1
+  v=$(printf '%s\n' "$1" | awk '{ if (depth < 2) print; s = $0; gsub(/\\./, "", s); gsub(/"[^"]*"/, "", s); depth += gsub(/[{[]/, "", s); depth -= gsub(/[]}]/, "", s) }' | sed -n "s/^ *\"$2\": \"\([^\"]*\)\",\{0,1\}\$/\1/p") || return 1
   v=${v%%$'\n'*}
   [ -n "$v" ] || return 1
   printf '%s\n' "$v"

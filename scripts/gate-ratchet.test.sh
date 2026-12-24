@@ -244,6 +244,57 @@ run "$T/bl_rebase"
 check 1 "$EC" "baseline: the rebaseline output is still flagged ($OUT)"
 check 1 "$(printf '%s\n' "$OUT" | grep -c 'the baseline grew')" "baseline: rebaseline names the growth"
 
+# The first line is compared byte for byte, as gate-baseline.sh validate compares it: a carriage return after either header is refused, an LF line passes.
+for name in protostar templatecentral; do
+  h="# $name gate baseline v3"
+  mkb "bl_eol_$name"; git -C "$T/bl_eol_$name" checkout -q main
+  sed -i.b "1s/.*/$h/" "$T/bl_eol_$name/.claude/gate-baseline.txt"; rm "$T/bl_eol_$name/.claude/gate-baseline.txt.b"
+  git -C "$T/bl_eol_$name" commit -q --allow-empty -am hdr; git -C "$T/bl_eol_$name" checkout -q feat; git -C "$T/bl_eol_$name" merge -q --ff-only main
+  run "$T/bl_eol_$name"
+  check 0 "$EC" "baseline $name header with LF passes ($OUT)"
+  (cd "$T/bl_eol_$name" && bash "$SEED/gate-baseline.sh" -C . validate > /dev/null 2>&1)
+  check 0 "$?" "baseline $name header with LF validates"
+  edit "$T/bl_eol_$name" sed -i.b "1s/\$/$(printf '\r')/" .claude/gate-baseline.txt
+  run "$T/bl_eol_$name"
+  check 1 "$EC" "baseline $name header followed by CR is refused by the ratchet ($OUT)"
+  (cd "$T/bl_eol_$name" && bash "$SEED/gate-baseline.sh" -C . validate > /dev/null 2>&1)
+  check 1 "$?" "baseline $name header followed by CR is refused by validate"
+done
+
+# A baseline committed with carriage returns may be repaired to the same rows with LF line ends, and nothing else.
+# crlf <all|header|rows>: rewrites the baseline with a carriage return on those lines.
+crlf() { awk -v w="$1" '{ if (w == "all" || (w == "header" && NR == 1) || (w == "rows" && NR > 1)) printf "%s\r\n", $0; else print }' .claude/gate-baseline.txt > bl.tmp && mv bl.tmp .claude/gate-baseline.txt; }
+# mkcr <name> <all|header|rows|none>: mkb, with the base baseline rewritten that way on main and on feat.
+mkcr() {
+  mkb "$1"
+  [ "$2" != none ] || return 0
+  git -C "$T/$1" checkout -q main
+  (cd "$T/$1" && crlf "$2" && git commit -q -am crlf)
+  git -C "$T/$1" checkout -q feat && git -C "$T/$1" merge -q --ff-only main
+}
+# crprobe <name> <base> <exit> <command...>: the command edits the baseline on feat.
+crprobe() {
+  local name=$1 base=$2 want=$3; shift 3
+  mkcr "$name" "$base"
+  edit "$T/$name" "$@"
+  run "$T/$name"
+  check "$want" "$EC" "baseline $name: exit code ($OUT)"
+}
+lf() { tr -d '\r' < .claude/gate-baseline.txt > bl.tmp && mv bl.tmp .claude/gate-baseline.txt; }
+lf_raised() { lf && sed -i.b "s/^lint${TAB}src\/a.ts${TAB}1/lint${TAB}src\/a.ts${TAB}2/" .claude/gate-baseline.txt && rm .claude/gate-baseline.txt.b; }
+lf_added() { lf && printf 'types\tsrc/u.ts\t1\n' >> .claude/gate-baseline.txt; }
+for base in all header rows; do
+  crprobe "cr_${base}_repair" "$base" 0 lf
+  crprobe "cr_${base}_raised" "$base" 1 lf_raised
+  crprobe "cr_${base}_added" "$base" 1 lf_added
+done
+keep_cr() { lf && crlf rows; }
+keep_cr_raised() { lf_raised && crlf header; }
+crprobe cr_partial_repair all 1 keep_cr
+crprobe cr_partial_raised all 1 keep_cr_raised
+crprobe cr_added_to_lf none 1 crlf all
+crprobe cr_unrelated all 0 bash -c 'echo x > notes.txt'
+
 # Case-variant names: every path compare is case-insensitive. The variants are added through git plumbing, so a case-insensitive checkout cannot fold them into the exact name.
 addpath() { local w=$1 path=$2 content=$3 h; h=$(printf '%s' "$content" | git -C "$w" hash-object -w --stdin) && git -C "$w" update-index --add --cacheinfo "100644,$h,$path"; }
 # plumb <repo> <path> <content>: commit one path through the index, then sync the work tree to the commit.
