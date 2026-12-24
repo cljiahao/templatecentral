@@ -126,6 +126,26 @@ case "$lacks_base" in *"no base branch found"*) FAIL=$((FAIL + 1)); echo "FAIL: 
 (cd "$D" && git config --local templatecentral.base origin/main)
 run_base; check 0 "$EC" "auto with two equal keys passes as before ($OUT)"
 
+# An edited, older lib.sh has no base_key: --base auto stops when a base key is set; an explicit base and no key run as before.
+seed p2v; base_here
+echo 'unset -f base_key' >> "$D/scripts/lib.sh"
+write_manifest "$D" 8.0.0 "${HASHED[@]}"
+commit_all "$D"
+(cd "$D" && git update-ref refs/remotes/origin/main HEAD)
+run_base; check 0 "$EC" "old lib.sh with no key: --base auto passes as before ($OUT)"
+(cd "$D" && git config --local protostar.base origin/main)
+run_base; check 2 "$EC" "old lib.sh with protostar.base set: --base auto stops ($OUT)"
+has "has no base_key" "$OUT" "old lib.sh: --base auto names the cause"
+run_base origin/main; check 0 "$EC" "old lib.sh with protostar.base set: an explicit base runs as before ($OUT)"
+
+# The pre-push check runs from a subfolder too: lib.sh is found through the script's own absolute folder.
+seed p2s; base_here
+cp "$TPL/scripts/check-harness-base.sh" "$D/scripts/"
+commit_all "$D"
+OUT=$(cd "$D/src" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash ../scripts/check-harness-base.sh 2>&1); EC=$?
+check 0 "$EC" "check-harness-base runs from a subfolder ($OUT)"
+has "matches the base commit" "$OUT" "from a subfolder it still compares with the base ($OUT)"
+
 # 2b lefthook.yml removed. This probe calls verify-harness.sh --base directly, which refuses the deletion. In a real push lefthook never runs the check once lefthook.yml is gone, so CI is the catch.
 seed p2b; base_here
 (cd "$D" && git rm -q lefthook.yml)

@@ -29,6 +29,10 @@ if [ "${1:-}" = --base ]; then
   hb_mb=""
   if [ "$hb_arg" = auto ]; then
     [ -f scripts/lib.sh ] || hb_die "scripts/lib.sh is missing, so the base branch cannot be found"
+    # An edited, older lib.sh has no base_key: resolve_base may then drop a configured base. A rewritten base_key is not caught.
+    if ! ( set +eu; . scripts/lib.sh 2>/dev/null; declare -F base_key ) >/dev/null 2>&1 && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
+      hb_die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (templatecentral:migrate)"
+    fi
     hb_ref=$( set +eu; . scripts/lib.sh 2>/dev/null && resolve_base refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/master 2>"$hb_tmp/why" ) || hb_ref=""
     if [ -z "$hb_ref" ]; then
       # resolve_base says why only for a git key it cannot use; that cause is shown instead of a guess about a missing branch.

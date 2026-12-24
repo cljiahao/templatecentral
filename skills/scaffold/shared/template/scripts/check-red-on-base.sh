@@ -57,7 +57,7 @@ if [ -z "$cibase" ]; then
   # resolve_base (lib.sh) is the one resolver: protostar.base, then origin/HEAD, origin/main, origin/master. A key that names no usable base stops the run; with no key and no ref the whole HEAD tree is searched.
   # An edited, older lib.sh has no base_key: its 127 would read as "no key set" and drop a configured base. A rewritten base_key is not caught.
   if ! declare -F base_key > /dev/null && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
-    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) would be ignored: take the current scripts/lib.sh (templatecentral:migrate)"
+    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (templatecentral:migrate)"
   fi
   lref=$(resolve_base) || {
     ! base_key > /dev/null || die "git config protostar.base names no usable base (see the message above): fix or unset it"

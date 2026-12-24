@@ -825,5 +825,41 @@ commit_all
 run "$D" nonsense
 check 1 "$EC" "an unknown mode fails ($OUT)"
 
+# Every seeded script that asks lib.sh for the base stops first when lib.sh has no base_key: a new caller cannot miss it.
+callers=0
+for f in "$SH"/template*/scripts/*.sh "$SH"/template*/.claude/*.sh; do
+  [ -f "$f" ] || continue
+  [ "$(basename "$f")" != lib.sh ] || continue
+  use=$(awk '!/^[[:space:]]*#/ && !/declare -F/ && /(^|[^A-Za-z0-9_])(resolve_base|base_key)([ )"]|$)/ && !/die "|echo "|printf / { print NR; exit }' "$f")
+  [ -n "$use" ] || continue
+  callers=$((callers + 1))
+  stop=$(awk '!/^[[:space:]]*#/ && /declare -F base_key/ && /protostar[.]base/ && /templatecentral[.]base/ { print NR; exit }' "$f")
+  if [ -n "$stop" ] && [ "$stop" -lt "$use" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: ${f#"$SH"/} calls resolve_base or base_key on line $use with no base_key stop before it"; fi
+done
+check 1 "$([ "$callers" -ge 11 ] && echo 1 || echo 0)" "the caller search finds the seeded callers ($callers)"
+
+# An edited, older lib.sh has no base_key: with a base key set these gates stop, with none they run as before.
+oldlib() { # oldlib <name>: a repository on a branch whose lib.sh has no base_key; sets D.
+  D="$T/oldlib-$1"
+  mkdir -p "$D/scripts"
+  cp "$SH/template/scripts/lib.sh" "$SH/template/scripts/gate-ratchet.sh" "$SH/template/scripts/check-workarounds.sh" "$GATE" "$D/scripts/"
+  echo 'unset -f base_key' >> "$D/scripts/lib.sh"
+  (cd "$D" && git init -q -b main . && git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD && git update-ref refs/remotes/origin/develop HEAD && git checkout -q -b work)
+}
+for script in "check-workarounds.sh" "check-shared-gates.sh changelog" "gate-ratchet.sh auto"; do
+  oldlib "${script%%.*}"
+  # shellcheck disable=SC2086 # the script and its argument are two words
+  OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/$script 2>&1)
+  case "$OUT" in *"has no base_key"*) FAIL=$((FAIL + 1)); echo "FAIL: $script, old lib.sh with no key, stops ($OUT)" ;; *) PASS=$((PASS + 1)) ;; esac
+  git -C "$D" config protostar.base origin/develop
+  # shellcheck disable=SC2086
+  OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/$script 2>&1); EC=$?
+  # each gate stops with its own error exit
+  want=2
+  [ "${script%%.*}" != check-shared-gates ] || want=1
+  check "$want" "$EC" "$script, old lib.sh with protostar.base set, stops ($OUT)"
+  has "has no base_key" "$OUT" "$script: the message names the cause"
+done
+
 echo "seeded-shared-gates: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

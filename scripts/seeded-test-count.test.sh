@@ -409,5 +409,18 @@ if [ "$real_ok" -eq 1 ]; then
   probe py-lowered py 0 'rm test/test_b.py; printf "min_tests 2\n" > .claude/test-count.txt' "real pytest: baseline lowered in the same change as the removal passes"
 fi
 
+# An edited, older lib.sh has no base_key: with a base key set the gate stops before it picks a base, with none it runs as before.
+project oldlib nextjs $'min_tests 1\n'
+printf '{"scripts":{}}\n' > "$D/package.json"
+cp "$SH/shared/template/scripts/lib.sh" "$D/scripts/"
+echo 'unset -f base_key' >> "$D/scripts/lib.sh"
+(cd "$D" && git init -q -b main . && git add -A && git -c user.name=t -c user.email=t@example.com -c core.hooksPath=/dev/null commit -q -m base && git update-ref refs/remotes/origin/main HEAD)
+OUT=$(cd "$D" && env -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME "$BASH_BIN" "$GATE" 2>&1); EC=$?
+check 0 "$EC" "old lib.sh with no key: a project with no tests passes as before ($OUT)"
+git -C "$D" config protostar.base origin/main
+OUT=$(cd "$D" && env -u GITHUB_BASE_REF -u SYSTEM_PULLREQUEST_TARGETBRANCH -u SYSTEM_PULLREQUEST_TARGETBRANCHNAME "$BASH_BIN" "$GATE" 2>&1); EC=$?
+check 2 "$EC" "old lib.sh with protostar.base set stops ($OUT)"
+has "has no base_key" "$OUT" "old lib.sh: the message names the cause"
+
 echo "seeded-test-count.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
