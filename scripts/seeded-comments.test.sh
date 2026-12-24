@@ -452,6 +452,24 @@ commit_all "$d" first
 (cd "$d" && "${GIT[@]}" update-ref -d refs/remotes/origin/main)
 fpush "$d"
 check 2 "$EC" "a ref deleted after a first push exits 2, it is not a first push ($OUT)"
+# An edited, older lib.sh has no base_key: a configured base key stops the gate, and with no key nothing changes.
+for key in protostar templatecentral; do
+  d=$T/oldlib-$key
+  repo "$d"
+  (cd "$d" && "${GIT[@]}" init -q)
+  commit_all "$d" base
+  (cd "$d" && "${GIT[@]}" update-ref refs/remotes/origin/main HEAD && "${GIT[@]}" checkout -q -b work && echo 'unset -f base_key' >> scripts/lib.sh)
+  commit_all "$d" oldlib
+  fpush "$d"
+  before=$EC
+  lacks "has no base_key" "$OUT" "old lib.sh with no key: no stop from this check"
+  check 0 "$before" "old lib.sh with no key passes as before ($OUT)"
+  git -C "$d" config "$key.base" origin/main
+  fpush "$d"
+  check 2 "$EC" "old lib.sh with $key.base set stops ($OUT)"
+  has "has no base_key" "$OUT" "old lib.sh with $key.base: the message names the cause"
+done
+
 # BASE_REF at HEAD cannot empty the diff of a first push: the environment base is refused there.
 d=$T/fp-bad
 fpush "$d" BASE_REF=main

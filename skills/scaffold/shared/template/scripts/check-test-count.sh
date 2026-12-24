@@ -65,6 +65,10 @@ base_rev_list() {
   echo "$head"
   target=${GITHUB_BASE_REF:-${SYSTEM_PULLREQUEST_TARGETBRANCHNAME:-${SYSTEM_PULLREQUEST_TARGETBRANCH:-}}}
   target=${target#refs/heads/}
+  # An edited, older lib.sh has no base_key: resolve_base may then drop a configured base. A rewritten base_key is not caught.
+  if [ -z "$target" ] && ! (. scripts/lib.sh && declare -F base_key) > /dev/null 2>&1 && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
+    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (protostar:migrate)"
+  fi
   if [ -n "$target" ]; then
     git rev-parse --verify --quiet "refs/remotes/origin/$target^{commit}" > /dev/null || die "no tests, and origin/$target is not here: fetch full history (fetch-depth 0)."
     base=origin/$target

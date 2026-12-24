@@ -466,6 +466,19 @@ gitq "$d" config --local --unset templatecentral.base
 run "$d"; check 1 "$EC" "base_config: nothing configured and no origin/main fails closed"
 has "the base ref origin/main cannot be read" "$OUT" "base_config: the default base is named"
 
+# An edited, older lib.sh has no base_key: a configured base key stops the gate, and with no key nothing changes.
+mkdir -p "$T/oldlib-scripts"
+cp "$(dirname "$BUDGET")"/*.sh "$T/oldlib-scripts/"
+echo 'unset -f base_key' >> "$T/oldlib-scripts/lib.sh"
+for key in protostar templatecentral; do
+  d=$T/oldlib-$key; base_repo "$d" 100 35; add_balanced "$d"
+  OUT=$(bash "$T/oldlib-scripts/$(basename "$BUDGET")" "$d" 2>&1); check 0 "$?" "old lib.sh with no key passes as before ($OUT)"
+  gitq "$d" config --local "$key.base" origin/main
+  OUT=$(bash "$T/oldlib-scripts/$(basename "$BUDGET")" "$d" 2>&1); EC=$?
+  check 2 "$EC" "old lib.sh with $key.base set stops ($OUT)"
+  has "has no base_key" "$OUT" "old lib.sh with $key.base: the message names the cause"
+done
+
 d=$T/dt-h; mkdir -p "$d"; ts_project "$d" 10; put "$d" src/x.test.ts "$(printf 'it(1);\n%.0s' 1 2 3 4 5 6 7 8 9 10)"
 run "$d"
 check 1 "$EC" "allowance: outside a git repository an over-limit app is refused"
