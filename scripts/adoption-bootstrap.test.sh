@@ -810,7 +810,9 @@ cs; check 1 "$EC" "R1f: a .harness-base folder outside .claude/ is counted ($OUT
 # entries: the paths the function accepts in $D. FAKE_SHA stands in for every blob hash, the only way harness.json can match a row that it holds itself.
 entries() {
   (
+    # shellcheck source=/dev/null
     . "$SEED/lib.sh" || exit 2
+    # shellcheck disable=SC2329 # lib.sh calls it
     if [ -n "${FAKE_SHA:-}" ]; then shasum() { cat > /dev/null; printf '%s  -\n' "$FAKE_SHA"; }; fi
     adoption_manifest_entries "$D" | cut -d' ' -f2
   )
