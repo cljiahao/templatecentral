@@ -231,7 +231,8 @@ damage_and_lint() {
   S="$w/skills"
   SH="$S/scaffold/shared"
   "$2"
-  OUT=$(bash "$LINT" "$w/skills${SLASH:+/}" 2>&1 || true)
+  # A probe's locale applies to the lint alone: the helpers that read OUT cannot parse a non-UTF-8 byte in it.
+  OUT=$(LC_ALL="${LINT_LOCALE:-${LC_ALL-}}" bash "$LINT" "$w/skills${SLASH:+/}" 2>&1 || true)
 }
 
 probe_fails() { # probe_fails <test name> <header substring> <mutation function> <expected FAIL text>
@@ -994,6 +995,7 @@ old_in_unclosed_block() { printf '%s\nRun %s:add.\n' "$BLOCK_B" "$OLD" > "$w/REA
 old_in_second_block() { printf '%s\n%s\n%s\nRun %s:add.\n%s\n' "$BLOCK_B" "$BLOCK_E" "$BLOCK_B" "$OLD" "$BLOCK_E" > "$w/README.md"; }
 old_tracked_in_checkout() { old_in_root_doc; git -C "$w" init -q && git -C "$w" add EXAMPLES.md; }
 old_untracked_in_checkout() { git -C "$w" init -q && old_in_root_doc; }
+old_in_latin1() { printf 'caf\351 %s:add\n' "$OLD" > "$w/EXAMPLES.md"; git -C "$w" init -q && git -C "$w" add EXAMPLES.md; LINT_LOCALE=en_US.UTF-8; }
 allowed_changelog() { rm -f "$w/CHANGELOG.md"; printf '%s:add\n' "$OLD" > "$w/CHANGELOG.md"; }
 allowed_fixture() { mkdir -p "$w/tests/fixtures/zz"; printf '%s:add\n' "$OLD" > "$w/tests/fixtures/zz/a.md"; }
 allowed_superseded() { printf '%s:add\n' "$OLD" > "$S/migrate/superseded-zz.txt"; }
@@ -1010,6 +1012,11 @@ fails old_prefix_fails_in_readme_outside_the_block "Old skill prefix" old_in_rea
 fails old_prefix_fails_on_an_unclosed_readme_block "Old skill prefix" old_in_unclosed_block "must appear once each"
 fails old_prefix_fails_on_a_second_readme_block "Old skill prefix" old_in_second_block "must appear once each"
 fails old_prefix_fails_on_a_tracked_file_in_a_checkout "Old skill prefix" old_tracked_in_checkout "EXAMPLES.md:1:"
+if locale -a | grep -iE '^en_US\.utf-?8$' > /dev/null; then
+  fails old_prefix_fails_on_a_latin1_line_in_a_utf8_locale "Old skill prefix" old_in_latin1 "EXAMPLES.md:1:"
+else
+  echo "lint-skills.test: SKIPPED old_prefix_fails_on_a_latin1_line_in_a_utf8_locale: this machine has no en_US.UTF-8 locale"
+fi
 passes old_prefix_skips_an_untracked_file_in_a_checkout "Old skill prefix" old_untracked_in_checkout
 passes old_prefix_allows_the_changelog "Old skill prefix" allowed_changelog
 passes old_prefix_allows_test_fixtures "Old skill prefix" allowed_fixture
