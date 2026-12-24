@@ -1,0 +1,1 @@
+- CI: the pristine history and renamed project keys tests run in harness refresh shard 1, so shard 3 stays inside its job time limit.
