@@ -36,7 +36,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
-            You are reviewing a pull request for templateCentral — a Claude Code plugin
+            You are reviewing a pull request for Protostar — a Claude Code plugin
             that scaffolds Next.js, Vite+React, FastAPI, and NestJS projects.
 
             Review the diff against these priorities (in order):

@@ -1,7 +1,7 @@
 <!-- protostar: plugin@6.0.0 -->
-# AGENTS.md — templateCentral
+# AGENTS.md — Protostar
 
-templateCentral is a Claude Code plugin — a skill library for scaffolding production-ready apps. It is not an application itself.
+Protostar is a Claude Code plugin — a skill library for scaffolding production-ready apps. It is not an application itself.
 
 ## Stack Detection
 
@@ -14,7 +14,7 @@ Detect from project files before routing. Look in a subdirectory if needed (e.g.
 | `fastapi` in `pyproject.toml` or `requirements.txt` | fastapi |
 | `nest-cli.json` or `@nestjs/core` in package.json | nestjs |
 
-If ambiguous → ask. For a **new** project with no stack named, `protostar:scaffold` recommends one from the use-case (see its Step 0) — don't guess. Meta-tasks (auditing templateCentral itself) stay with the orchestrator.
+If ambiguous → ask. For a **new** project with no stack named, `protostar:scaffold` recommends one from the use-case (see its Step 0) — don't guess. Meta-tasks (auditing Protostar itself) stay with the orchestrator.
 
 ## Skill Routing
 
@@ -22,7 +22,7 @@ If ambiguous → ask. For a **new** project with no stack named, `protostar:scaf
 |--------|-------|
 | New project from scratch | `protostar:scaffold` |
 | Add capability to existing project | `protostar:add` |
-| Adopt an existing project / retrofit the harness into a project built without templateCentral | `protostar:migrate` |
+| Adopt an existing project / retrofit the harness into a project built without Protostar | `protostar:migrate` |
 | DB migration or framework upgrade | `protostar:migrate` |
 | Verify build compiles | run the stack's check command (`pnpm build && pnpm check`; fastapi `ruff check src/ && python -m pyright src/`) |
 | Write and run tests | test utility (`cat skills/test/SKILL.md` via plugin root) |
@@ -30,7 +30,7 @@ If ambiguous → ask. For a **new** project with no stack named, `protostar:scaf
 | Standards drift check / validation patterns | `protostar:standards` |
 | Full ecosystem + accuracy audit (repo-internal) | `/tc-audit` (project skill in `.claude/skills/`) |
 | Remove example code / task planning | cleanup utility (`cat skills/cleanup/SKILL.md` via plugin root) |
-| Write a new templateCentral skill (repo-internal) | `/tc-write-skill` (project skill in `.claude/skills/`) |
+| Write a new Protostar skill (repo-internal) | `/tc-write-skill` (project skill in `.claude/skills/`) |
 
 ## `protostar:add` capabilities
 
@@ -40,7 +40,7 @@ If ambiguous → ask. For a **new** project with no stack named, `protostar:scaf
 
 ## Skill Scoping Model
 
-templateCentral seeds project-scoped skills into every scaffolded project. Understanding the resolution order is important:
+Protostar seeds project-scoped skills into every scaffolded project. Understanding the resolution order is important:
 
 | Level | Location | Invoked as | Priority |
 |-------|----------|------------|----------|
@@ -54,7 +54,7 @@ templateCentral seeds project-scoped skills into every scaffolded project. Under
 - Plugin skills (`protostar:*`) are namespaced — they never conflict with project or user skills
 - Project skills (`.claude/skills/`) are invoked without namespace (e.g., `/next-verify`); per current official docs, user (personal) skills override project skills when names collide — name seeded project skills distinctively to avoid collisions
 - A project skill is a **directory** with `SKILL.md` as its entrypoint (`.claude/skills/<name>/SKILL.md`) — flat `.claude/skills/<name>.md` files are silently ignored
-- templateCentral seeds project skills for project-specific workflows; the scaffolded AGENTS.md instructs agents to check `.claude/skills/` first for project workflows, then use `protostar:*` for framework-level operations
+- Protostar seeds project skills for project-specific workflows; the scaffolded AGENTS.md instructs agents to check `.claude/skills/` first for project workflows, then use `protostar:*` for framework-level operations
 - As the project grows, agents should create new project skills for any workflow repeated more than once
 
 ## CLAUDE.md and subagents
@@ -65,7 +65,7 @@ templateCentral seeds project-scoped skills into every scaffolded project. Under
 
 ## Cross-tool portability
 
-**Claude Code is the primary, non-negotiable target** (marketplace install + full `.claude/hooks/` harness). Beyond that, templateCentral rides two cross-vendor open standards so its skills also work in OpenCode, Codex, and Antigravity unchanged — keep contributions on-standard:
+**Claude Code is the primary, non-negotiable target** (marketplace install + full `.claude/hooks/` harness). Beyond that, Protostar rides two cross-vendor open standards so its skills also work in OpenCode, Codex, and Antigravity unchanged — keep contributions on-standard:
 
 - **SKILL.md is portable.** Reference bundled/sibling files only via the `<skill-dir>` placeholder — the skill's own directory, which every compliant tool surfaces to the agent at invocation (CC/OpenCode print "Base directory for this skill", Codex injects the skill's `(file: …)` path). Do not hardcode `$HOME/.claude/plugins/…` and do not use `${CLAUDE_SKILL_DIR}` (empty in agent-run ```bash``` blocks — CC only fills it for `!`-injection). Lint-enforced. See `skills/CONVENTIONS.md` §1.
 - **AGENTS.md is the universal layer** (Linux Foundation / Agentic AI Foundation standard) — read natively by Codex/Antigravity and by Claude Code via the `CLAUDE.md = @AGENTS.md` import. Push durable routing/constraints here, not into CC-only surfaces.

@@ -1,25 +1,25 @@
 {
-  "description": "templateCentral in-agent guards. Replace /abs/path/to/templateCentral with the clone path, then copy this file to .codex/hooks.json (project) or ~/.codex/hooks.json (user) and trust it with /hooks.",
+  "description": "Protostar in-agent guards. Replace /abs/path/to/protostar with the clone path, then copy this file to .codex/hooks.json (project) or ~/.codex/hooks.json (user) and trust it with /hooks.",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "^(Bash|apply_patch|Edit|Write)$",
         "hooks": [
-          { "type": "command", "command": "node /abs/path/to/templateCentral/adapters/codex/hook.mjs", "statusMessage": "templateCentral guard" }
+          { "type": "command", "command": "node /abs/path/to/protostar/adapters/codex/hook.mjs", "statusMessage": "Protostar guard" }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "node /abs/path/to/templateCentral/adapters/codex/hook.mjs", "statusMessage": "templateCentral prompt guard" }
+          { "type": "command", "command": "node /abs/path/to/protostar/adapters/codex/hook.mjs", "statusMessage": "Protostar prompt guard" }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "node /abs/path/to/templateCentral/adapters/codex/hook.mjs", "timeout": 300, "statusMessage": "templateCentral test gate" }
+          { "type": "command", "command": "node /abs/path/to/protostar/adapters/codex/hook.mjs", "timeout": 300, "statusMessage": "Protostar test gate" }
         ]
       }
     ]

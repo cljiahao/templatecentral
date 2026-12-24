@@ -46,5 +46,5 @@ body:
   - type: input
     id: version
     attributes:
-      label: templatecentral version
+      label: Protostar version
       description: "The `version` in the installed plugin's `.claude-plugin/plugin.json` (or the Installed tab of `/plugin` in Claude Code)"

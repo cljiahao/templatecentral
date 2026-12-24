@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-  <img src="docs/assets/banner-light.svg" alt="templatecentral" width="560">
+  <img src="docs/assets/banner-light.svg" alt="Protostar" width="560">
 </picture>
 
 **One prompt. Four stacks. Production-ready every time.**
@@ -20,11 +20,11 @@
 <!-- DEMO: Replace this comment block with a GIF once you have a recording.
      Recommended: ~30s clip of Claude responding to "Scaffold a Next.js project at ~/projects/my-app"
      from blank terminal to working app.
-     <img src="docs/assets/demo.gif" alt="templatecentral demo" width="100%" /> -->
+     <img src="docs/assets/demo.gif" alt="Protostar demo" width="100%" /> -->
 
 ## What it is
 
-templatecentral is a Claude Code plugin. Give it one prompt and it generates a working Next.js, Vite + React, FastAPI or NestJS project: install, lint, typecheck, tests, Docker and CI, all wired.
+Protostar is a Claude Code plugin. Give it one prompt and it generates a working Next.js, Vite + React, FastAPI or NestJS project: install, lint, typecheck, tests, Docker and CI, all wired.
 
 It also seeds a **guard harness** into the project: hooks, git hooks and CI gates that keep the AI agent inside your rules for the life of the project. The guards are plain files in your repo, so they keep running after you uninstall the plugin.
 
@@ -43,7 +43,7 @@ Scaffold a new Next.js project at ~/projects/my-app
 
 Claude generates every file, installs dependencies, runs the verification gates and writes `AGENTS.md`. No stack in mind? Say *"scaffold me a new app"*. Claude asks a couple of use-case questions and recommends one of the four.
 
-Update later with `claude plugin update protostar`. This updates the plugin only. In a project it already seeded, ask Claude to run `protostar:migrate` to refresh the harness, then merge any `.templatecentral-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)).
+Update later with `claude plugin update protostar`. This updates the plugin only. In a project it already seeded, ask Claude to run `protostar:migrate` to refresh the harness, then merge any `.protostar-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)).
 
 <!-- BEGIN:rename-upgrade-steps -->
 **Installed it as `templatecentral`?** The plugin is now `protostar`, and its skills are `protostar:<skill>`. Run these one at a time, not joined with `&&`:
@@ -79,7 +79,7 @@ Mutation testing is opt-in. A new project does not run it by default: a full mut
 
 ## Why a harness
 
-A `CLAUDE.md` asks the agent to follow rules; nothing makes it comply. Under pressure an agent runs `git commit --no-verify`, sets `HUSKY=0`, or edits the hook that blocked it. After a long session compacts, it forgets the project's invariants. Starter templates ship authentication but no authorization, no dependency audit, and secrets one `Write` away. templatecentral replaces the written rules with enforced ones.
+A `CLAUDE.md` asks the agent to follow rules; nothing makes it comply. Under pressure an agent runs `git commit --no-verify`, sets `HUSKY=0`, or edits the hook that blocked it. After a long session compacts, it forgets the project's invariants. Starter templates ship authentication but no authorization, no dependency audit, and secrets one `Write` away. Protostar replaces the written rules with enforced ones.
 
 ## Every change clears six checkpoints
 
@@ -130,7 +130,7 @@ Four user-invocable skills:
 | `protostar:scaffold` | New Next.js, Vite + React, FastAPI or NestJS project from scratch |
 | `protostar:add` | Add a capability (auth, database, tests, pages, endpoints, forms, logging, …) to an existing project |
 | `protostar:standards` | Review code quality, naming, validation patterns, drift and full-stack type contracts |
-| `protostar:migrate` | Adopt the harness in a project built without templatecentral, upgrade to current conventions, switch the DB access layer, or extract a Next.js backend into NestJS / FastAPI |
+| `protostar:migrate` | Adopt the harness in a project built without Protostar, upgrade to current conventions, switch the DB access layer, or extract a Next.js backend into NestJS / FastAPI |
 
 Three agent utilities, loaded internally and not invoked directly: `test`, `review`, `cleanup`.
 
@@ -141,7 +141,7 @@ Three agent utilities, loaded internally and not invoked directly: `test`, `revi
 
 <br>
 
-| Area | Ordinary harness | templatecentral |
+| Area | Ordinary harness | Protostar |
 |:---|:---|:---|
 | Rules | `CLAUDE.md` the agent may ignore | Hooks that block, plus invariants restated after compaction |
 | Hook bypass | Usually only `--no-verify` | The common bypass spellings |
@@ -201,6 +201,6 @@ The annotated tree, the two scheduled workflows (`scaffold-verify`, `ecosystem-r
 
 ## Contributing and license
 
-Contributions are welcome, especially new stacks and coverage gaps. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Released under the [MIT License](LICENSE). If templatecentral saves you setup time, a star helps others find it.
+Contributions are welcome, especially new stacks and coverage gaps. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Released under the [MIT License](LICENSE). If Protostar saves you setup time, a star helps others find it.
 
 [![Star History Chart](https://api.star-history.com/svg?repos=cljiahao/templatecentral&type=Date)](https://star-history.com/#cljiahao/templatecentral&Date)

@@ -17,7 +17,7 @@ const main = { env: () => ({ root: "/proj", branchAt: async () => "main", isDir:
 const pre = (tool_name, tool_input, extra = {}) => ev({ hook_event_name: "PreToolUse", tool_name, tool_input, cwd: "/proj", ...extra });
 
 let r = await run(pre("Bash", { command: "git commit --no-verify -m x" }), feat);
-check("--no-verify exits 2 with stderr", r.code === 2 && /\[templatecentral\] BLOCKED: --no-verify/.test(r.stderr) && r.stdout === "");
+check("--no-verify exits 2 with stderr", r.code === 2 && /\[protostar\] BLOCKED: --no-verify/.test(r.stderr) && r.stdout === "");
 r = await run(pre("Bash", { command: "git commit -m x" }), main);
 check("commit on main exits 2", r.code === 2 && /protected branch/.test(r.stderr));
 r = await run(pre("Bash", { command: "git commit -m x" }), feat);

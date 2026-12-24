@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "opencode", "hooks.test.mjs");
-const IMPORT_LINE = 'import plugin from "./templatecentral.plugin.js";';
+const IMPORT_LINE = 'import plugin from "./protostar.plugin.js";';
 const TAIL = /\nconsole\.log\(`\\nHook matrix:[^\n]*\nprocess\.exit\(fail \? 1 : 0\);\s*$/;
 
 export async function runMatrix(plugin) {
