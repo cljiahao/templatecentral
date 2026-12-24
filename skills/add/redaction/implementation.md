@@ -1,6 +1,6 @@
 <!-- ref: add/redaction/implementation.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified; project already has the templateCentral harness seeded (scaffold or migrate). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
+     prereq: Stack identified; project already has the Protostar harness seeded (scaffold or migrate). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 ## Step 0 — Verify context
 

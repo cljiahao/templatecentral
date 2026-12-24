@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/check-versions.sh — fail when a file disagrees with skills/scaffold/shared/versions.txt, the
-# one place templateCentral keeps a version.
+# one place Protostar keeps a version.
 #
 # Usage: bash scripts/check-versions.sh [--root DIR]
 #   Default root: the repository this script lives in. Prints one `file:line: message` per

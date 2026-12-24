@@ -1,6 +1,6 @@
 <!-- ref: migrate/frame-ancestors.md
      loaded-by: migrate/SKILL.md
-     prereq: Project scaffolded by templateCentral that must be framed by its parent portal: one from before 6.2.0, or one from 6.2.0 or later that still sets the earlier variable name. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
+     prereq: Project scaffolded by Protostar that must be framed by its parent portal: one from before 6.2.0, or one from 6.2.0 or later that still sets the earlier variable name. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Portal framing (`EMBED_PARENT_ORIGIN`)
 

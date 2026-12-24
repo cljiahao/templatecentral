@@ -4,7 +4,7 @@
 
 # Remove Example Code
 
-Remove the example/demo code from a templateCentral-scaffolded project.
+Remove the example/demo code from a Protostar-scaffolded project.
 
 Needs the `<!-- protostar:` (older: `<!-- templateCentral:`) marker on line 1 of `AGENTS.md` (it names the stack; a marker lower in the file is ignored); without it, run `protostar:migrate` first and stop if still absent. When the script prints "No example code found — nothing to remove", stop and tell the user.
 

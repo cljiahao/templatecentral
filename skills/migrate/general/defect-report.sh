@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Known-defect report: list the older templateCentral template patterns a project still carries. Read-only.
+# Known-defect report: list the older Protostar template patterns a project still carries. Read-only.
 # Usage: defect-report.sh [project-dir]   (default: the current directory)
 # Runs every check in defects/*.sh next to this script. There is no version filter: a harness refresh rewrites the recorded
 # version, so a filter by version would report clean for source that was never touched. A check finds its files by content:

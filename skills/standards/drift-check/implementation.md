@@ -4,9 +4,9 @@
 
 # Drift Check
 
-Compare the project's recorded templateCentral install version to the current plugin version, report convention drift, and optionally run dependency and security checks.
+Compare the project's recorded Protostar install version to the current plugin version, report convention drift, and optionally run dependency and security checks.
 
-## Step 1 — Confirm a templateCentral project
+## Step 1 — Confirm a Protostar project
 
 Line 1 of the project's `AGENTS.md` must be the harness marker (older projects: `<!-- templateCentral: ...`, read the same way):
 
@@ -14,7 +14,7 @@ Line 1 of the project's `AGENTS.md` must be the harness marker (older projects: 
 <!-- protostar: <stack>@<schema-version> -->
 ```
 
-`@X.Y.Z` is the harness *schema floor*, not the install version — never compare it to the plugin semver. No marker → not a templateCentral project; exit silently.
+`@X.Y.Z` is the harness *schema floor*, not the install version — never compare it to the plugin semver. No marker → not a Protostar project; exit silently.
 
 ## Step 2 — Read both versions
 
@@ -35,7 +35,7 @@ Read `<skill-dir>/../../CHANGELOG.md`. Extract every entry newer than the projec
 Report in this shape (content comes from the changelog — never invent entries):
 
 ```
-templateCentral convention drift detected
+Protostar convention drift detected
 
 Project install version: <project version>
 Current plugin version:  <plugin version>

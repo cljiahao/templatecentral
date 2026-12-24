@@ -1,6 +1,6 @@
 # Skill Authoring Conventions
 
-This file is the single source of truth for all skill authoring rules in templateCentral.
+This file is the single source of truth for all skill authoring rules in Protostar.
 All other tasks and skill authors must follow these conventions exactly.
 
 ---

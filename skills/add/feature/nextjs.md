@@ -27,7 +27,7 @@ src/features/<feature-name>/
 ### 2. Create `types.ts`
 
 ```ts
-// Mirrors the projects table used across templateCentral backends.
+// Mirrors the projects table used across Protostar backends.
 export interface ProjectItem {
   id: string;
   name: string;

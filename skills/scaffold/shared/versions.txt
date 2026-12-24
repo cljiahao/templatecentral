@@ -1,4 +1,4 @@
-# The one place templateCentral keeps a version. `scripts/check-versions.sh` fails when a template file,
+# The one place Protostar keeps a version. `scripts/check-versions.sh` fails when a template file,
 # CI template, seeded script, skill code fence or this repo's workflow disagrees with a line here, and
 # when skill prose states a version for a package listed here.
 # Prose check limits: the bare capitalised word "Next" is not matched ("Next 20 items" starts many sentences),

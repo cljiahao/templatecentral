@@ -825,7 +825,7 @@ g_streams() {
   absent "a blocker: stdout holds no BLOCK line" "BLOCK" "$so"
   contains "a blocker: stderr holds the BLOCK line" "BLOCK  src/features/example/index.ts differs" "$se"
   contains "a blocker: stderr holds the summary" "1 blocker(s); nothing was changed" "$se"
-  contains "an older marker version: stderr holds the NOTE" "NOTE   the project marker says templateCentral 6.0.0, this plugin is unknown" "$se"
+  contains "an older marker version: stderr holds the NOTE" "NOTE   the project marker says Protostar 6.0.0, this plugin is unknown" "$se"
   absent "an older marker version: stdout holds no NOTE" "NOTE" "$so"
   mkplug "$J/same"; mkdir -p "$J/same/.claude-plugin"; printf '{"version": "6.0.0"}\n' >"$J/same/.claude-plugin/plugin.json"
   se=$(bash "$J/same/skills/cleanup/remove-example/remove-example.sh" "$D" --apply 2>&1 >/dev/null)

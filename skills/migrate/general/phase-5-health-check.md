@@ -1,6 +1,6 @@
 <!-- ref: migrate/general/phase-5-health-check.md
      loaded-by: migrate/general/implementation.md → migrate/SKILL.md
-     prereq: Phase 0 of migrate/general/implementation.md routed here (project with a templateCentral marker and .claude/harness.json). Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
+     prereq: Phase 0 of migrate/general/implementation.md routed here (project with a Protostar marker and .claude/harness.json). Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Migrate — Phase 5 (harness health check + safe re-sync)
 
@@ -37,14 +37,14 @@ Compare `current_hash` to `origin_hash`. Classify each file:
 In the header, `<version>` is the plugin release, read from `.claude-plugin/plugin.json` (`version`) in the plugin directory.
 
 ```
-Harness health check — templateCentral <version> / <stack>
+Harness health check — Protostar <version> / <stack>
 Seeded: <seeded_at>
 
   AGENTS.md              UNCHANGED
   CLAUDE.md              MODIFIED   ← you customized this
   .claude/settings.json  UNCHANGED
 
-MODIFIED files are intentional edits. To pull the latest templateCentral defaults
+MODIFIED files are intentional edits. To pull the latest Protostar defaults
 into them WITHOUT losing your edits, run the safe re-sync (Step 5d) — it 3-way-merges,
 it does not clobber.
 ```
@@ -53,7 +53,7 @@ Then run `bash "<skill-dir>/general/harness-live.sh" <project-dir>` and print it
 
 If all files are `UNCHANGED`, `protostar_version` (older projects: `templatecentral_version`) equals the current plugin version, the `AGENTS.md` import is present **and** the live check exits 0, print:
 ```
-✓ All harness files match their templateCentral origin and are up to date. No action needed.
+✓ All harness files match their Protostar origin and are up to date. No action needed.
 ```
 
 If `CLAUDE.md` lacks the import (rule in `phase-4-upgrade.md` Step 4c), warn; Step 5d offers the fix:
@@ -64,7 +64,7 @@ If `CLAUDE.md` lacks the import (rule in `phase-4-upgrade.md` Step 4c), warn; St
 
 If any file is `MISSING`, print a warning:
 ```
-⚠ <path> is missing. This may cause templateCentral skills to behave unexpectedly.
+⚠ <path> is missing. This may cause Protostar skills to behave unexpectedly.
   Re-seed it via the re-sync below (Step 5d).
 ```
 
@@ -85,7 +85,7 @@ Offer this when there is something to apply: a `MODIFIED`/`MISSING` file, a miss
     new="$(mktemp)"                          # write the CURRENT canonical content for $f here
     if [ -f "$base" ]; then
       cp "$f" "$f.merging"
-      git merge-file -L "your version" -L "seeded base" -L "templateCentral $PLUGIN_VER" \
+      git merge-file -L "your version" -L "seeded base" -L "Protostar $PLUGIN_VER" \
         "$f.merging" "$base" "$new"
       rc=$?; mv "$f.merging" "$f"
       [ $rc -ne 0 ] && echo "⚠ $f: merge conflicts — resolve the <<<<<<< markers, then re-run verify."
