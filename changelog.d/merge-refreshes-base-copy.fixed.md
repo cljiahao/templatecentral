@@ -1,0 +1,1 @@
+- `harness-merge.sh` copies the new template over the `.claude/.harness-base` copy after it merges `.claude/settings.json` or `.claude/verify-harness.sh`, so the next refresh does not merge from the older template.

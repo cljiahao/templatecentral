@@ -14,7 +14,7 @@
 #                            when the replacement drops a NAME=value line (guard=...), each tracked file outside .claude/ that reads that name is named in a WARN, with the supported replacement; project code is never edited
 # .claude/hooks/stop-checks.sh and lefthook.yml have no merge: the refusal names the one supported step (take the template whole, after a diff)
 # Any other path is taken whole when .claude/harness.json records it as seeded and the project's file is that recorded copy (or a shipped release body): the project never edited it, so the template replaces it,
-# the manifest row gets the new hash (and the .claude/.harness-base copy follows), so the file stays a seeded file: the comment-shape and test-budget skips and verify-harness.sh read it as seeded again.
+# the manifest row gets the new hash (and the .claude/.harness-base copy follows; a merged settings.json or verify-harness.sh refreshes its base copy too), so the file stays a seeded file: the comment-shape and test-budget skips and verify-harness.sh read it as seeded again.
 # A path the template seeds (a file in a scaffold template tree, under scripts/, .lefthook/ or .claude/) but .claude/harness.json does not record (a project adopted or seeded before the manifest) is handled the same way for every such file: byte-identical to the template, or a shipped release body, it is taken and recorded;
 # one that holds project edits is refused with the exact diff and take commands, and `harness-merge.sh <project> <path> --take-seeded` replaces it with the template (the edits are gone) and adds the manifest row. The flag is never implied.
 # A file that differs from the recorded copy holds the project's edits and is refused: merge it by hand. A template with a __TC_ placeholder is refused too (the refresh fills those). A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
@@ -135,6 +135,9 @@ finish() {
   chmod -- "$m" "$TMPF" || refuse "cannot set the mode of the merged file"
   mv -f -- "$TMPF" "$P/$REL" || refuse "cannot write $REL"
   TMPF=
+  # The base copy is what the next refresh merges from, so it follows the template just merged in. A link on its path is not written through: it could leave the project.
+  basef=$P/.claude/.harness-base/$REL
+  if [ -f "$basef" ] && [ ! -L "$basef" ] && [ ! -L "$P/.claude/.harness-base" ] && [ ! -L "$P/.claude/.harness-base/.claude" ]; then cp -- "$P/$SC" "$basef" || echo "harness-merge: WARNING: could not update $basef; run bash scripts/check-harness-base.sh" >&2; fi
   if rm -f -- "$P/$SC" && [ ! -e "$P/$SC" ]; then
     echo "$1 Replaced $REL and removed $SC."
   else
