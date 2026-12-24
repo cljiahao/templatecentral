@@ -106,7 +106,7 @@ pick_base() {
         exit 0
         ;;
     esac
-    die "no base branch found (no templatecentral.base key, origin/HEAD, origin/main or origin/master) and this is not a first push. $(missing_base_fix)"
+    die "no base branch found (no protostar.base key, origin/HEAD, origin/main or origin/master) and this is not a first push. $(missing_base_fix)"
   fi
   branch=${name#origin/}
   [ -n "$branch" ] || die "cannot name the base branch from $name"

@@ -22,7 +22,7 @@ printf '# Changelog\n\n## [Unreleased]\n\n---\n\n## [1.0.0] — 2026-01-01\n\n##
 printf '# fragments\n' > "$BASE_REPO/changelog.d/README.md"
 mkdir -p "$BASE_REPO/.claude-plugin" "$BASE_REPO/.claude" "$BASE_REPO/tests/golden" "$BASE_REPO/skills/scaffold/shared"
 printf '{\n  "name": "x",\n  "version": "1.0.0"\n}\n' > "$BASE_REPO/.claude-plugin/plugin.json"
-printf '{\n  "templatecentral_version": "1.0.0"\n}\n' > "$BASE_REPO/.claude/harness.json"
+printf '{\n  "protostar_version": "1.0.0"\n}\n' > "$BASE_REPO/.claude/harness.json"
 printf 'v1.0.0\n' > "$BASE_REPO/README.md"; printf 'v1.0.0\n' > "$BASE_REPO/skills/scaffold/shared/harness-kit-finalize.md"
 printf 'h1\n' > "$BASE_REPO/tests/golden/nextjs-github.sha256"
 git -C "$BASE_REPO" add -A; git -C "$BASE_REPO" commit -qm base
@@ -290,8 +290,16 @@ mk v-ctl; frag a.added.md; printf '{\n  "name": "x",\n  "description": "d",\n  "
 runq "control: normal PR edits plugin.json but not the version" 0
 mk v-plugin; frag a.added.md; printf '{\n  "name": "x",\n  "version": "1.0.1"\n}\n' > "$R/$PJN"; commit f
 runq "normal PR bumps plugin.json version" 1 "\"version\" value changes only in a release PR"
-mk v-harness; frag a.added.md; printf '{\n  "templatecentral_version": "1.0.1"\n}\n' > "$R/$HJN"; commit f
-runq "normal PR bumps harness.json version" 1 "\"templatecentral_version\" value changes only in a release PR"
+mk v-harness; frag a.added.md; printf '{\n  "protostar_version": "1.0.1"\n}\n' > "$R/$HJN"; commit f
+runq "normal PR bumps harness.json version" 1 "\"protostar_version\" value changes only in a release PR"
+mk v-rename; git -C "$R" checkout -q main; printf '{\n  "templatecentral_version": "1.0.0"\n}\n' > "$R/$HJN"; commit old; git -C "$R" checkout -q -b pr2
+frag a.added.md; printf '{\n  "protostar_version": "1.0.0"\n}\n' > "$R/$HJN"; commit f
+runq "normal PR renames the harness.json key, same value" 0
+mk v-rename-bump; git -C "$R" checkout -q main; printf '{\n  "templatecentral_version": "1.0.0"\n}\n' > "$R/$HJN"; commit old; git -C "$R" checkout -q -b pr2
+frag a.added.md; printf '{\n  "protostar_version": "1.0.1"\n}\n' > "$R/$HJN"; commit f
+runq "normal PR renames the harness.json key and bumps it" 1 "value changes only in a release PR"
+mk v-rename-back; frag a.added.md; printf '{\n  "templatecentral_version": "1.0.0"\n}\n' > "$R/$HJN"; commit f
+runq "normal PR renames the harness.json key back to the old name" 1 "value changes only in a release PR"
 mk v-dup; frag a.added.md; printf '{\n  "name": "x",\n  "version": "1.0.0",\n  "version": "1.0.0"\n}\n' > "$R/$PJN"; commit f
 runq "normal PR adds a second version line" 1 "\"version\" value changes only in a release PR"
 mk v-min; frag a.added.md; printf '{"name":"x","version":"1.0.0"}\n' > "$R/$PJN"; commit f
@@ -589,12 +597,12 @@ run "release PR touching a path outside the allow-list" 1 "release rule 3"
 
 mkrel rel-xkey; printf '{\n  "name": "x",\n  "extra": "1",\n  "version": "1.1.0"\n}\n' > "$R/$PJ"; commit rel
 run "plugin.json with an extra key" 1 "release rule 3"
-mkrel rel-xkey2; printf '{\n  "extra": "1",\n  "templatecentral_version": "1.1.0"\n}\n' > "$R/$HJ"; commit rel
+mkrel rel-xkey2; printf '{\n  "extra": "1",\n  "protostar_version": "1.1.0"\n}\n' > "$R/$HJ"; commit rel
 run "harness.json with an extra key" 1 "release rule 3"
 mkrel rel-dup; printf '{\n  "name": "x",\n  "version": "1.1.0",\n  "version": "1.1.0"\n}\n' > "$R/$PJ"; commit rel
 run "plugin.json with a duplicate version line" 1 "needs exactly one \"version\" line"
-mkrel rel-dup2; printf '{\n  "templatecentral_version": "1.1.0",\n  "templatecentral_version": "1.0.0"\n}\n' > "$R/$HJ"; commit rel
-run "harness.json with a duplicate version line" 1 "needs exactly one \"templatecentral_version\" line"
+mkrel rel-dup2; printf '{\n  "protostar_version": "1.1.0",\n  "protostar_version": "1.0.0"\n}\n' > "$R/$HJ"; commit rel
+run "harness.json with a duplicate version line" 1 "needs exactly one \"protostar_version\" line"
 mkrel rel-form; sub "$R/$PJ" 's/"version": "1.1.0"/"version":"1.1.0"/'; commit rel
 run "plugin.json version line reformatted" 1 "release rule 3"
 mkrel rel-lower 1.2.0 1.1.0; commit rel

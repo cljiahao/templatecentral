@@ -18,7 +18,7 @@ Line 1 of the project's `AGENTS.md` must be the harness marker:
 
 ## Step 2 — Read both versions
 
-- **Project version**: `templatecentral_version` in the project's `.claude/harness.json`.
+- **Project version**: `protostar_version` (older projects: `templatecentral_version`) in the project's `.claude/harness.json`.
 - **Plugin version**: `version` in `<skill-dir>/../../.claude-plugin/plugin.json` (the version SSOT).
 
 **`.claude/harness.json` missing** → no recorded install version. Do not report drift; tell the user to run `templatecentral:migrate` to adopt the harness, then exit, unless the request asked for a quality check: then go to Step 6.

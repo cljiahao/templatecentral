@@ -20,7 +20,7 @@
 # Dockerfile: hadolint is first obtained the way ci-gates.sh dockerfile obtains it (ensure_hadolint in scripts/lib.sh: the same pinned version, verified download or TC_TOOL_CACHE), so the recorded findings are the ones the gate checks. Only when that fails (offline): when check-dockerfile.sh says it ran without hadolint (it prints "hadolint is not installed"), and printed findings, those built-in findings (digest pin, :latest, USER, ADD url) are recorded with a NOTE that CI also runs hadolint and finds more; when it printed none or did not exit 1, nothing is recorded and a NOTE says to install hadolint and run --gate-baseline again. A check script that does not print that line is recorded as it is. Known limit: check-dockerfile.sh prints its findings on stderr, so the gate reads stdout and stderr together; a stderr line shaped like "x:1: text" from anything else the script runs would be recorded as a finding (it cannot lower a gate, it only adds a baseline entry for that file).
 # Comments: recording runs check-comments.sh --whole (every finding, baseline ignored). check-comments.sh reads the entries itself in whole-content mode only; base-ref mode judges every changed line, so "run check" skips it.
 # Budget: one breach line per app over the limit. The count is the app's excess test LOC over the limit (T - limit * S / 100); the entry also holds the source LOC S0 at adoption. An app passes while its excess stays within the recorded one, or while S <= S0 (day-two tests for existing code are never refused).
-# File format (v3): line 1 "# templatecentral gate baseline v3"; then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network except that the dockerfile gate may download the pinned hadolint (ensure_hadolint in scripts/lib.sh; any run mode that runs the Dockerfile check, record, rebaseline, dry, check and prune); nothing is read from .env files.
+# File format (v3): line 1 "# protostar gate baseline v3" (older projects: "# templatecentral gate baseline v3"; an existing line is kept, and a new file takes the older line while harness.json still has templatecentral_version, because the gates that judge that commit may know no other); then one line per entry "gate TAB file TAB count" (budget entries add "TAB S0"), sorted bytewise by gate and file. Exit 0 ok, 1 a finding or growth, 2 a usage error or an unusable file. No network except that the dockerfile gate may download the pinned hadolint (ensure_hadolint in scripts/lib.sh; any run mode that runs the Dockerfile check, record, rebaseline, dry, check and prune); nothing is read from .env files.
 # Limits: the count is the rule (no fingerprints), so a fixed finding swapped for a new one in the same file within the recorded count passes; only findings in the adapter shapes above are counted; a baseline edited outside git or pushed to a host with no CI is not seen; "record" refuses a raise only while the gate has an entry, so after zero findings at adoption or a prune to zero it accepts new ones ("growth" still flags them).
 set -u
 # Only seeded_set may set the seeded list: an inherited one would turn findings into "@seeded".
@@ -29,7 +29,6 @@ unset GB_SEEDED
 TAB=$(printf '\t')
 NL='
 '
-HEADER='# templatecentral gate baseline v3'
 die() { echo "gate-baseline: $1" >&2; exit 2; }
 . "$(dirname "$0")/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable"
 declare -F tc_lib_loaded > /dev/null && [ -n "${BASELINE_GATES:-}" ] || die "scripts/lib.sh is empty or incomplete"
@@ -174,7 +173,7 @@ validate_file() {
   local f=$1 label=$2 out
   if [ -L "$f" ]; then echo "gate-baseline: $label is a symlink; replace it with the regular file (restore it from git)" >&2; return 1; fi
   if [ ! -f "$f" ]; then echo "gate-baseline: $label is missing; restore it from git, or record it with: bash scripts/gate-baseline.sh record" >&2; return 1; fi
-  if [ "$(head -n 1 "$f")" != "$HEADER" ]; then echo "gate-baseline: $label does not start with the line: $HEADER (record the baseline again)" >&2; return 1; fi
+  if ! baseline_header_ok "$(head -n 1 "$f")"; then echo "gate-baseline: $label does not start with the line: $BASELINE_HEADER (record the baseline again)" >&2; return 1; fi
   if [ -n "$(tail -c 1 "$f")" ]; then echo "gate-baseline: $label does not end in a newline" >&2; return 1; fi
   out=$(tail -n +2 "$f" | LC_ALL=C awk -F'\t' '
     NF < 3 || NF > 4 { printf "line %d: expected gate, file, count (and a budget source count)\n", NR + 1; next }
@@ -194,7 +193,12 @@ write_baseline() {
   [ ! -L "$BPATH" ] || die "$BREL is a symlink; refusing to write it"
   mkdir -p -- "$d" || die "cannot create $d"
   tmp=$(mktemp "$d/.gate-baseline.XXXXXX") || die "cannot write in $d"
-  if ! { { printf '%s\n' "$HEADER"; LC_ALL=C sort -t "$TAB" -k1,1 -k2,2 "$1"; } >"$tmp" && mv -f -- "$tmp" "$BPATH"; }; then rm -f -- "$tmp"; die "cannot write $BREL"; fi
+  h=$(head -n 1 "$BPATH" 2>/dev/null)
+  if ! baseline_header_ok "$h"; then
+    h=$BASELINE_HEADER
+    if grep -q '"templatecentral_version"[[:space:]]*:' "$ROOT/.claude/harness.json" 2>/dev/null; then h=$BASELINE_HEADER_OLD; fi
+  fi
+  if ! { { printf '%s\n' "$h"; LC_ALL=C sort -t "$TAB" -k1,1 -k2,2 "$1"; } >"$tmp" && mv -f -- "$tmp" "$BPATH"; }; then rm -f -- "$tmp"; die "cannot write $BREL"; fi
 }
 
 # --- loading a run ---
@@ -369,7 +373,7 @@ cmd_growth() {
   if git -C "$ROOT" show "$base:./$BREL" >"$W/base.txt" 2>/dev/null; then
     if ! validate_file "$W/base.txt" "$BREL at $base" 2>"$W/err"; then printf 'UNREADABLE %s: %s\n' "$BREL" "$(tr '\n' ' ' <"$W/err")"; exit 2; fi
   else
-    printf '%s\n' "$HEADER" >"$W/base.txt"; intro=1
+    printf '%s\n' "$BASELINE_HEADER" >"$W/base.txt"; intro=1
   fi
   awk -F'\t' -v p="$BREL" -v intro="$intro" '
     FILENAME == base { if (FNR > 1) { b[$1 "\t" $2] = $3; bs[$1 "\t" $2] = $4 } next }

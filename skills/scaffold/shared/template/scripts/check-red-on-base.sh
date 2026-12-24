@@ -54,9 +54,9 @@ EOF2
 
 # Local pre-check, no network: a push that adds no fixed fragment needs no base. A remote-tracking ref only widens the range when it is stale, which costs a network read and never hides a fragment; with no such ref the whole HEAD tree is searched.
 if [ -z "$cibase" ]; then
-  # resolve_base (lib.sh) is the one resolver: templatecentral.base, then origin/HEAD, origin/main, origin/master. A key that names no usable base stops the run; with no key and no ref the whole HEAD tree is searched.
+  # resolve_base (lib.sh) is the one resolver: protostar.base, then origin/HEAD, origin/main, origin/master. A key that names no usable base stops the run; with no key and no ref the whole HEAD tree is searched.
   lref=$(resolve_base) || {
-    ! git config --local --get templatecentral.base > /dev/null 2>&1 || die "git config templatecentral.base names no usable base (see the message above): fix or unset it"
+    ! base_key > /dev/null || die "git config protostar.base names no usable base (see the message above): fix or unset it"
     lref=
   }
   lmb=

@@ -190,6 +190,8 @@ jobs:
         run: bash scripts/regen-harness-retired.test.sh
       - name: Pristine history tests
         run: bash scripts/pristine-history.test.sh
+      - name: Renamed project keys tests
+        run: bash scripts/rename-keys.test.sh
 
   harness-refresh-toolchain-tests:
     name: Harness refresh toolchain tests

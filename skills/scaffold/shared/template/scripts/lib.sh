@@ -23,7 +23,23 @@ full_ref() {
   esac
 }
 
-# Prints the base as origin/<branch>, trying in order: the git config key templatecentral.base (set in this
+# base_key [dir]: prints the base named in this repository's own git config: protostar.base, else the older
+# templatecentral.base. Returns 1 when neither is set, 0 when one is (even to an unusable value). When both are set
+# and differ it prints "!", which is never a branch name, so resolve_base refuses instead of choosing one.
+# Will not catch: a person who sets a wrong but usable base in their own clone.
+base_key() {
+  local d=${1:-.} new old has_new=0 has_old=0
+  new=$(git -C "$d" config --local --get protostar.base 2> /dev/null) && has_new=1
+  old=$(git -C "$d" config --local --get templatecentral.base 2> /dev/null) && has_old=1
+  case "$has_new$has_old" in
+    00) return 1 ;;
+    10) printf '%s\n' "$new" ;;
+    01) printf '%s\n' "$old" ;;
+    *) if [ "$new" = "$old" ]; then printf '%s\n' "$new"; else printf '!\n'; fi ;;
+  esac
+}
+
+# Prints the base as origin/<branch>, trying in order: the git config key protostar.base or templatecentral.base (base_key; set in this
 # repository's own config; it must name a remote-tracking ref of origin, as origin/<branch> or
 # refs/remotes/origin/<branch>), origin/HEAD, origin/main, origin/master (never the branch's own upstream: a pushed
 # feature branch would then be measured only against its last push). Returns 1 with no output when none exists: the caller fails or judges the whole
@@ -33,14 +49,15 @@ full_ref() {
 resolve_base() {
   local cand full cfg
   # The git config key wins with or without candidates, so every gate reads one base.
-  if cfg=$(git config --local --get templatecentral.base 2> /dev/null); then
+  if cfg=$(base_key); then
     case "$cfg" in
-      '' | -* | *..* | *[!A-Za-z0-9._/-]*) echo "templatecentral.base '$cfg' is not a plain branch name: set it to origin/<branch>" >&2; return 1 ;;
+      '!') echo "git config protostar.base and the older templatecentral.base name different bases: unset the wrong one (git config --unset templatecentral.base)" >&2; return 1 ;;
+      '' | -* | *..* | *[!A-Za-z0-9._/-]*) echo "protostar.base (or the older templatecentral.base) '$cfg' is not a plain branch name: set it to origin/<branch>" >&2; return 1 ;;
       origin/?*) cand=refs/remotes/$cfg ;;
       refs/remotes/origin/?*) cand=$cfg ;;
-      *) echo "templatecentral.base '$cfg' is not a remote-tracking ref of origin: set it to origin/<branch>" >&2; return 1 ;;
+      *) echo "protostar.base (or the older templatecentral.base) '$cfg' is not a remote-tracking ref of origin: set it to origin/<branch>" >&2; return 1 ;;
     esac
-    git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || { echo "templatecentral.base '$cfg' does not exist here: fetch it (git fetch origin), or unset the key" >&2; return 1; }
+    git rev-parse --verify --quiet "$cand^{commit}" > /dev/null 2>&1 || { echo "protostar.base (or the older templatecentral.base) '$cfg' does not exist here: fetch it (git fetch origin), or unset the key" >&2; return 1; }
     printf '%s\n' "${cand#refs/remotes/}"
     return 0
   fi
@@ -92,7 +109,7 @@ merge origin"*) return 2 ;;
 
 # One shared fix line for every gate that refuses because no base branch exists. The usual cause: the remote holds only a feature branch, so origin/main was never created and fetching it cannot work. Prints the line, never decides anything.
 missing_base_fix() {
-  printf '%s' "Fix: the remote has no base branch (origin/main), so this push has nothing to compare with, and git fetch cannot create it. Create main on the remote host from the branch already pushed (new branch main, set as default), run git fetch origin, then push again. A first push to an empty remote avoids this: git push -u origin HEAD:main. If the remote's default branch is not main, fetch it (git fetch origin) and name it as the base once: git config templatecentral.base origin/<branch>."
+  printf '%s' "Fix: the remote has no base branch (origin/main), so this push has nothing to compare with, and git fetch cannot create it. Create main on the remote host from the branch already pushed (new branch main, set as default), run git fetch origin, then push again. A first push to an empty remote avoids this: git push -u origin HEAD:main. If the remote's default branch is not main, fetch it (git fetch origin) and name it as the base once: git config protostar.base origin/<branch>."
 }
 
 # Prints the message to stderr and exits 2. A caller that defines its own die before sourcing keeps it.
@@ -139,9 +156,9 @@ select_project_python() {
 # adoption_bootstrap <merge-base-sha> [project-dir]: the one predicate for the first push of a harness ADOPTION branch and of a harness REFRESH branch (an older harness upgraded to a newer one).
 # Prints the verified seeded entries ("sha256<TAB>path", project-relative) and returns 0 only when ALL hold; otherwise returns 1 and prints nothing on stdout.
 #   Allow-list of grant conditions (anything else is no grant; every refusal that names a bootstrap attempt prints "adoption bootstrap: not granted: <reason>" on stderr):
-#   1. HEAD .claude/harness.json and .claude/seeded-paths.txt are regular files (not links), and the manifest has exactly one "route" key and one "templatecentral_version" key.
+#   1. HEAD .claude/harness.json and .claude/seeded-paths.txt are regular files (not links), and the manifest has exactly one "route" key; the version is read by manifest_version.
 #   2. ADOPT: the merge base holds no .claude/harness.json and no scripts/gate-ratchet.sh anywhere in its tree (any case), and HEAD declares "route": "adopt".
-#      REFRESH: the merge base holds .claude/harness.json (a regular file, exactly one route and one version key, version x.y.z); HEAD declares route "scaffold" or "adopt", the same route the base records (a base whose route is doubled, malformed or of an unknown value is refused; a base with NO route key at all is a legacy harness and is accepted only when its version is older than TC_ROUTE_SINCE, in which case HEAD's scaffold or adopt route stands); HEAD's templatecentral_version is x.y.z and STRICTLY newer than the base's (numeric compare per part, so 9.10.0 is newer than 9.9.99); HEAD does not carry a "refresh": "partial" mark. Same, older, equal-looking or unreadable versions, a missing or unknown route and a changed route are refused.
+#      REFRESH: the merge base holds .claude/harness.json (a regular file, one route and a readable version, x.y.z); HEAD declares route "scaffold" or "adopt", the same route the base records (a base whose route is doubled, malformed or of an unknown value is refused; a base with NO route key at all is a legacy harness and is accepted only when its version is older than TC_ROUTE_SINCE, in which case HEAD's scaffold or adopt route stands); HEAD's version is x.y.z and STRICTLY newer than the base's (numeric compare per part, so 9.10.0 is newer than 9.9.99); HEAD does not carry a "refresh": "partial" mark. Same, older, equal-looking or unreadable versions, a missing or unknown route and a changed route are refused.
 #   3. Every entry of the HEAD manifest whose path the seeded-files rules exempt (scripts/<name>, .lefthook/, .claude/, and listed in .claude/seeded-paths.txt) is a regular file at HEAD whose blob sha256 equals the manifest hash.
 # The seeded tree is read from HEAD blobs, never from the working tree, so what is judged is what is pushed. The manifest and the path list are the ones the plugin wrote at seed or refresh time; a project that rewrites a seeded file AND its manifest hash together is not caught here (the same limit as seeded-diff.sh). CI, which the label path governs, is the final gate.
 # Will not catch: a base whose route key was removed in an earlier pushed commit (the base is committed history; that commit passed the gates itself, and the version condition limits it to a base older than TC_ROUTE_SINCE); a compromised shipped harness itself (the hashes prove a file is what the manifest says, not that the plugin shipped it clean); lockfile content attacks (check-supply-chain.sh judges the lockfile; the callers only stop COUNTING its lines); hostile local git config or reflog rewrites; NFC/NFD name tricks; anything CI's label path already governs.
@@ -168,8 +185,8 @@ adoption_bootstrap() {
     [ "$hr" = adopt ] || { adoption_refuse ".claude/harness.json does not declare the adopt route"; return 1; }
   else
     case "$hr" in scaffold | adopt) ;; *) adoption_refuse ".claude/harness.json declares route '$hr', not scaffold or adopt"; return 1 ;; esac
-    hv=$(manifest_field "$hj" templatecentral_version) || { adoption_refuse ".claude/harness.json must hold exactly one \"templatecentral_version\" key with a plain string value"; return 1; }
-    bv=$(manifest_field "$bj" templatecentral_version) || { adoption_refuse "the merge base .claude/harness.json records no single readable templatecentral_version"; return 1; }
+    hv=$(manifest_version "$hj") || { adoption_refuse ".claude/harness.json $hv"; return 1; }
+    bv=$(manifest_version "$bj") || { adoption_refuse "the merge base .claude/harness.json $bv"; return 1; }
     brn=$(manifest_key_count "$bj" route)
     if [ "$brn" = 0 ]; then
       # LEGACY base: a harness seeded before the manifest carried a route key. Only the absence of the key counts, and only on a base older than TC_ROUTE_SINCE; HEAD's route (scaffold or adopt, checked above) is then accepted.
@@ -230,6 +247,22 @@ manifest_field() {
 # manifest_key_count <json-text> <key>: prints how many times "key": occurs anywhere in the text (any value shape, so a second key cannot hide).
 manifest_key_count() {
   printf '%s\n' "$1" | tr -d '\n' | grep -o "\"$2\"[[:space:]]*:" | wc -l | tr -d ' '
+}
+
+# manifest_version <manifest-text>: prints the harness version. Readable in three forms only: one protostar_version key, one templatecentral_version key (older projects), or one of each with the same value. Anything else prints the cause instead and returns 1, so neither name can hide the other.
+manifest_version() {
+  local n o v='' w
+  n=$(manifest_key_count "$1" protostar_version)
+  o=$(manifest_key_count "$1" templatecentral_version)
+  if [ "$n" -gt 1 ] || [ "$o" -gt 1 ]; then echo "holds a version key twice (protostar_version: $n, templatecentral_version: $o)"; return 1; fi
+  if [ "$n$o" = 00 ]; then echo "holds neither a protostar_version nor a templatecentral_version key"; return 1; fi
+  if [ "$n" = 1 ]; then v=$(manifest_field "$1" protostar_version) || { echo "holds a protostar_version that is not a plain string"; return 1; }; fi
+  if [ "$o" = 1 ]; then
+    w=$(manifest_field "$1" templatecentral_version) || { echo "holds a templatecentral_version that is not a plain string"; return 1; }
+    if [ "$n" = 1 ] && [ "$v" != "$w" ]; then echo "holds protostar_version '$v' and templatecentral_version '$w', which differ"; return 1; fi
+    v=$w
+  fi
+  printf '%s\n' "$v"
 }
 
 # TC_ROUTE_SINCE: the first plugin version whose manifest records a "route" key (written by the harness-refresh manifest step, PR 199, merged after 7.2.2, so first released in 8.0.0). Every released version before it seeds no route key.
@@ -335,6 +368,11 @@ bundle_key() {
   k=${k#./}; k=${k%/}
   printf '%s\n' "${k:-.}"
 }
+
+# The two accepted first lines of gate-baseline.txt: the current one and the one older projects hold.
+BASELINE_HEADER='# protostar gate baseline v3'
+BASELINE_HEADER_OLD='# templatecentral gate baseline v3'
+baseline_header_ok() { [ "$1" = "$BASELINE_HEADER" ] || [ "$1" = "$BASELINE_HEADER_OLD" ]; }
 
 # baseline_rows_bad: reads the rows of a gate-baseline.txt (the header line already removed) on stdin and prints the first refusal, or nothing when every row is "gate TAB file TAB count" of a gate in BASELINE_GATES (a test-budget row adds TAB source count) with a positive whole count.
 baseline_rows_bad() {

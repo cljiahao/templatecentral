@@ -233,8 +233,9 @@ if [ "$PART" = manifest ]; then
   oldver=""
   bak="$TGT/$mf.bak"
   if [ -f "$bak" ] && [ ! -L "$bak" ]; then
-    oldver=$(tr -d '\r\n' < "$bak" | sed -n 's/.*"templatecentral_version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')
-    [ -n "$oldver" ] || oldver=0.0.0
+    # Either name, the older templatecentral_version included; two different values are unreadable.
+    oldver=$(tr -d '\r\n' < "$bak" | grep -oE '"(protostar|templatecentral)_version"[[:space:]]*:[[:space:]]*"[0-9][0-9.]*"' | sed 's/.*"\([0-9.]*\)"$/\1/' | sort -u)
+    case "$oldver" in '' | *"$NL"*) oldver=0.0.0 ;; esac
     if [ "$oldver" != "$ver" ]; then ver=$oldver; partial=1; fi
   fi
   pristine=${SH%/scaffold/shared}/migrate/general/pristine-hashes.txt
@@ -357,7 +358,7 @@ TC_LIST
   tmp="$TGT/$mf.tmp.$$"
   tmpnew "$tmp" || stop "cannot create $tmp: the name is taken or the folder is not writable"
   {
-    printf '{\n  "templatecentral_version": "%s",\n  "stack": "%s",\n  "seeded_at": "%s",\n' "$ver" "$STACK" "$(date -u +%Y-%m-%d)"
+    printf '{\n  "protostar_version": "%s",\n  "stack": "%s",\n  "seeded_at": "%s",\n' "$ver" "$STACK" "$(date -u +%Y-%m-%d)"
     printf '  "adoWiki": %s,\n' "${TC_ADO_WIKI:-false}"
     if [ -n "$partial" ]; then printf '  "refresh": "partial",\n'; fi
     printf '  "route": "%s",\n' "$route"
@@ -366,7 +367,7 @@ TC_LIST
   mv -- "$tmp" "$TGT/$mf" || { rm -f -- "$tmp"; stop "writing $TGT/$mf failed"; }
   mv -- "$tmps" "$TGT/$sp" || stop "writing $TGT/$sp failed after $mf was written: remove $mf and rerun this part"
   rm -f -- "$rtm"
-  echo "Wrote $TGT/$mf ($(printf '%s' "$body" | grep -c origin_hash) entries, templatecentral_version $ver)."
+  echo "Wrote $TGT/$mf ($(printf '%s' "$body" | grep -c origin_hash) entries, protostar_version $ver)."
   if [ -n "$partial" ]; then echo "Recorded the old version and \"refresh\": \"partial\": run harness-refresh.sh on the project to bring it to the current templates."; fi
   exit 0
 fi

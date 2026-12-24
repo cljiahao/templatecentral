@@ -30,7 +30,7 @@
 #        .claude-plugin/plugin.json and .claude/harness.json, status M. Each equals its merge-base
 #        version except for the version value (one version line, same form); no other file.
 #     4. The new top release heading of CHANGELOG.md is "## [N.N.N] — YYYY-MM-DD"; plugin.json
-#        "version" and harness.json "templatecentral_version" at HEAD equal N.N.N and are greater
+#        "version" and harness.json "protostar_version" at HEAD equal N.N.N and are greater
 #        than the merge-base values.
 #     5. Replay: the merge base CHANGELOG.md and fragments, run through changelog-assemble.sh with
 #        that version and date, equal HEAD's CHANGELOG.md byte for byte.
@@ -52,7 +52,7 @@
 #     3. Changed paths are CHANGELOG.md and those deletions only (a version file, even with a
 #        whitespace edit, fails).
 #     4. The top heading is "## [N.N.N] — YYYY-MM-DD" and N.N.N equals plugin.json "version" and
-#        harness.json "templatecentral_version" at HEAD.
+#        harness.json "protostar_version" at HEAD.
 #     5. "## [Unreleased]" has no entry at the merge base or at HEAD.
 #     6. Replay: the merge base CHANGELOG.md, fragments and plugin.json, run through
 #        changelog-assemble.sh --fold, equal HEAD's CHANGELOG.md byte for byte (so no older entry
@@ -297,7 +297,8 @@ ver_same() {
   local p=$1 key=$2
   if ! git cat-file -e "$mb:$p" 2>/dev/null; then return 0; fi
   ver_load "$p" "$key" || return 1
-  grep -E "$VL_PAT" "$work/jb" > "$work/vb"
+  # harness.json may rename its key from templatecentral_version with the value unchanged; the other direction differs.
+  grep -E "$VL_PAT" "$work/jb" | sed 's/"templatecentral_version"/"protostar_version"/' > "$work/vb"
   grep -E "$VL_PAT" "$work/jh" > "$work/vh"
   cmp -s "$work/vb" "$work/vh"
 }
@@ -341,9 +342,9 @@ if [[ $cl_seen -eq 0 || $migration -eq 1 ]]; then
     bad "$p: status $st; a version file may only be modified or added in a normal PR"
   done < "$work/verbad"
   while IFS= read -r p; do
-    key=version
-    if [[ $p == .claude/harness.json ]]; then key=templatecentral_version; fi
-    ver_same "$p" "$key" || bad "$p: the \"$key\" value changes only in a release PR"
+    key=version shown=version
+    if [[ $p == .claude/harness.json ]]; then key='(protostar|templatecentral)_version' shown=protostar_version; fi
+    ver_same "$p" "$key" || bad "$p: the \"$shown\" value changes only in a release PR"
   done < "$work/verfiles"
   [[ $n_bad -eq 0 ]] || die "$n_bad invalid entry(ies)"
   n_mod=${#mod_name[@]}
@@ -371,7 +372,7 @@ fold_try() {
   git cat-file blob "$mb:CHANGELOG.md" > "$work/base" 2>/dev/null || return 1
   cl_unreleased_entries "$work/base" > "$work/baseentries" || return 1
   [[ $(top_heading "$work/base") == "$(top_heading "$work/new")" ]] || return 1
-  for p in .claude-plugin/plugin.json:version .claude/harness.json:templatecentral_version; do
+  for p in .claude-plugin/plugin.json:version '.claude/harness.json:(protostar|templatecentral)_version'; do
     git cat-file -e "$mb:${p%%:*}" 2>/dev/null && ver_same "${p%%:*}" "${p##*:}" || return 1
   done
   if [[ $cl_status != M || ( $cl_mode != 100644 && $cl_mode != 100755 ) ]]; then
@@ -413,7 +414,7 @@ fold_try() {
     fold 4 "the top release heading must be '## [N.N.N] — YYYY-MM-DD', got '$(printable "$heading")'"
   else
     version=${BASH_REMATCH[1]}
-    for p in .claude-plugin/plugin.json:version .claude/harness.json:templatecentral_version; do
+    for p in .claude-plugin/plugin.json:version .claude/harness.json:protostar_version; do
       vk=${p##*:}
       hv=$(git cat-file blob "HEAD:${p%%:*}" 2>/dev/null \
         | sed -n 's/^[[:space:]]*"'"$vk"'"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')
@@ -519,7 +520,7 @@ json_check() {
   semver_gt "$vh" "$vb" || rel 4 "$p \"$key\" $vh is not greater than the merge-base $vb"
 }
 json_check .claude-plugin/plugin.json version
-json_check .claude/harness.json templatecentral_version
+json_check .claude/harness.json protostar_version
 [[ $n_rel -eq 0 ]] || die "not a valid release PR"
 
 # Rule 5: replay the assemble on the merge-base tree.
