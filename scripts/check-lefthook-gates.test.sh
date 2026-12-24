@@ -11,7 +11,7 @@ TS="$SH/template-ts/lefthook.yml"
 PY="$SH/template-py/lefthook.yml"
 GH="$SH/template-ci/github-ts/.github/workflows/ci.yml"
 GHPY="$SH/template-ci/github-py/.github/workflows/ci.yml"
-AZ="$SH/template-ci/azure/azure-pipelines/templatecentral-gates.yml"
+AZ="$SH/template-ci/azure/azure-pipelines/protostar-gates.yml"
 MT="$REPO_ROOT/skills/add/mutation-testing"
 
 PASS=0

@@ -14,9 +14,9 @@
 # seams         comma-separated [[post-harness]] markers the file carries, or - for none
 template-ci/azure-py/azure-pipelines.yml 644 - -
 template-ci/azure-ts/azure-pipelines.yml 644 - -
-template-ci/azure/azure-pipelines/templatecentral-code-gates.yml 644 - -
-template-ci/azure/azure-pipelines/templatecentral-gates.yml 644 - -
-template-ci/azure/azure-pipelines/templatecentral-test-gates.yml 644 - -
+template-ci/azure/azure-pipelines/protostar-code-gates.yml 644 - -
+template-ci/azure/azure-pipelines/protostar-gates.yml 644 - -
+template-ci/azure/azure-pipelines/protostar-test-gates.yml 644 - -
 template-ci/github-py/.github/dependabot.yml 644 - -
 template-ci/github-py/.github/workflows/ci.yml 644 - -
 template-ci/github-ts/.github/dependabot.yml 644 - -

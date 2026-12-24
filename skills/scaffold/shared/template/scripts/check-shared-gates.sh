@@ -28,7 +28,7 @@ count_lines() {
 
 # The CI files a pin is read from, in order: the root pipelines first, then the Azure steps templates, which carry their own copy of each pin for a project whose root pipeline is its own. The steps templates are read only when no root file declares the pin.
 CI_ROOT_FILES=".github/workflows/ci.yml azure-pipelines.yml"
-CI_STEP_FILES="azure-pipelines/templatecentral-gates.yml azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml"
+CI_STEP_FILES="azure-pipelines/protostar-gates.yml azure-pipelines/protostar-code-gates.yml azure-pipelines/protostar-test-gates.yml"
 
 # A CI file path that exists as a link, a directory or anything but a regular file is a refusal, never "no CI file": that would send the gate to the fallback pins.
 check_ci_paths() {

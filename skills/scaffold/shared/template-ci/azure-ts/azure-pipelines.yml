@@ -1,4 +1,4 @@
-# PR and main-branch pipeline for the TS stacks; merge gates come from azure-pipelines/templatecentral-gates.yml.
+# PR and main-branch pipeline for the TS stacks; merge gates come from azure-pipelines/protostar-gates.yml.
 trigger:
   branches: { include: [main] }
 pr:
@@ -33,7 +33,7 @@ jobs:
           key: 'tc-tools | "$(Agent.OS)" | .claude/ci-gates.sh'
           path: $(Pipeline.Workspace)/tc-tools
         displayName: Cache the pinned tool downloads
-      - template: azure-pipelines/templatecentral-gates.yml
+      - template: azure-pipelines/protostar-gates.yml
       # format:check + lint + typecheck
       - bash: pnpm run check
         displayName: Format, lint and typecheck

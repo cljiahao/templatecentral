@@ -21,6 +21,7 @@ grep -q "$cr" -- "$mf" || crc=$?
 is_retired() {
   case "$1" in
     .claude/hooks/user-prompt-guard.js | .claude/hooks/post-edit-typecheck.sh | .claude/hooks/subagent-stop.sh | .claude/hooks/post-tool-failure.sh) return 0 ;;
+    azure-pipelines/templatecentral-gates.yml | azure-pipelines/templatecentral-code-gates.yml | azure-pipelines/templatecentral-test-gates.yml) return 0 ;;
   esac
   return 1
 }

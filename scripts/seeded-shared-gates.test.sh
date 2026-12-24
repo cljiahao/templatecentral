@@ -359,6 +359,13 @@ for st in ts py; do
   run "$D" coverage
   check 1 "$EC" "$st coverage: a CI file that raises the floor raises it at pre-push ($OUT)"
   has "--fail-under=90" "$(cat "$D/.fake.log")" "$st coverage: the raised floor reaches diff-cover"
+  repo "cv-oldname-$st" "$st"
+  mkdir -p "$D/azure-pipelines"
+  printf '          pipx run "diff-cover==11.0.3" coverage.xml --fail-under=92 | tee x.txt\n' > "$D/azure-pipelines/templatecentral-code-gates.yml"
+  change_src
+  report 85
+  run "$D" coverage
+  has "--fail-under=92" "$(cat "$D/.fake.log")" "$st coverage: a kept steps template under the old name still raises the floor"
   repo "cv-az-$st" "$st"
   rm -rf "$D/.github"
   cat > "$D/azure-pipelines.yml" <<'YML'
@@ -498,7 +505,7 @@ done
 # One decider: every CI template and steps template calls the gate, and none declares a diff-cover pin, floor or command line of its own.
 gv() { sed -n "s/^$1=\"\{0,1\}\([0-9][0-9.]*\)\"\{0,1\}\$/\1/p" "$SH/template/.claude/ci-gates.sh"; }
 AZ_STEPS="$SH/template-ci/azure/azure-pipelines"
-CI_FILES="$SH/template-ci/github-ts/.github/workflows/ci.yml $SH/template-ci/github-py/.github/workflows/ci.yml $SH/template-ci/azure-ts/azure-pipelines.yml $SH/template-ci/azure-py/azure-pipelines.yml $AZ_STEPS/templatecentral-test-gates.yml"
+CI_FILES="$SH/template-ci/github-ts/.github/workflows/ci.yml $SH/template-ci/github-py/.github/workflows/ci.yml $SH/template-ci/azure-ts/azure-pipelines.yml $SH/template-ci/azure-py/azure-pipelines.yml $AZ_STEPS/protostar-test-gates.yml"
 for file in $CI_FILES; do
   body=$(grep -v '^ *#' "$file")
   check 1 "$(printf '%s\n' "$body" | grep -c 'bash \.claude/ci-gates\.sh diffcover ')" "${file#"$SH"/}: calls the diffcover gate once"
@@ -558,7 +565,7 @@ done
 
 # ---- the Azure steps templates carry their own pins: each equals ci-gates.sh and the root starters, and an adopted project with a hand-written root pipeline reads them ----
 az_pins() { sed -E -n "s/^[[:space:]]*$2:[[:space:]]*\"([^\"]*)\".*/\1/p" "$1" | sort -u; }
-check "$(gv JSCPD_VERSION)" "$(az_pins "$AZ_STEPS/templatecentral-code-gates.yml" JSCPD_VERSION)" "azure code-gates: the jscpd pin equals ci-gates.sh (every stack block)"
+check "$(gv JSCPD_VERSION)" "$(az_pins "$AZ_STEPS/protostar-code-gates.yml" JSCPD_VERSION)" "azure code-gates: the jscpd pin equals ci-gates.sh (every stack block)"
 check "$(gv JSCPD_VERSION)" "$(az_pins "$SH/template-ci/azure-py/azure-pipelines.yml" JSCPD_VERSION)" "azure-py: the root jscpd pin equals the pin in azure code-gates"
 for st in ts py; do
   case "$st" in ts) stack=nestjs ;; *) stack=fastapi ;; esac
@@ -574,14 +581,18 @@ for st in ts py; do
   if [ "$st" = py ]; then
     run "$D" duplication
     check 1 "$EC" "py adopted Azure: no jscpd pin without the code-gates file ($OUT)"
-    bash "$SH/strip-stack-blocks.sh" "$stack" "$AZ_STEPS/templatecentral-code-gates.yml" > "$D/azure-pipelines/templatecentral-code-gates.yml"
+    bash "$SH/strip-stack-blocks.sh" "$stack" "$AZ_STEPS/protostar-code-gates.yml" > "$D/azure-pipelines/protostar-code-gates.yml"
     run "$D" duplication
     check 0 "$EC" "py adopted Azure: the jscpd pin comes from the seeded code-gates file ($OUT)"
     has "jscpd@$(gv JSCPD_VERSION)" "$(cat "$D/.fake.log")" "py adopted Azure: the code-gates pin reaches npx"
   fi
   if [ "$st" = py ]; then
+    cp "$D/azure-pipelines/protostar-code-gates.yml" "$D/azure-pipelines/templatecentral-code-gates.yml"
+    run "$D" duplication
+    check 0 "$EC" "py adopted Azure: old and new code-gates side by side read one jscpd pin ($OUT)"
+    rm "$D/azure-pipelines/templatecentral-code-gates.yml"
     cp "$SH/template-ci/azure-py/azure-pipelines.yml" "$D/azure-pipelines.yml"
-    sed "s/JSCPD_VERSION: \"[^\"]*\"/JSCPD_VERSION: \"0.0.1\"/" "$D/azure-pipelines/templatecentral-code-gates.yml" > "$D/azure-pipelines/cg.new" && mv "$D/azure-pipelines/cg.new" "$D/azure-pipelines/templatecentral-code-gates.yml"
+    sed "s/JSCPD_VERSION: \"[^\"]*\"/JSCPD_VERSION: \"0.0.1\"/" "$D/azure-pipelines/protostar-code-gates.yml" > "$D/azure-pipelines/cg.new" && mv "$D/azure-pipelines/cg.new" "$D/azure-pipelines/protostar-code-gates.yml"
     run "$D" duplication
     check 1 "$EC" "py Azure: a root jscpd pin and a code-gates pin with different values are refused ($OUT)"
   fi

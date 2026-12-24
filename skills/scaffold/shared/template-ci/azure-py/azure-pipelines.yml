@@ -1,4 +1,4 @@
-# PR and main-branch pipeline for FastAPI; gates, lint and tests are separate jobs that run at the same time, and the pipeline fails when any of them fails; merge gates come from azure-pipelines/templatecentral-gates.yml.
+# PR and main-branch pipeline for FastAPI; gates, lint and tests are separate jobs that run at the same time, and the pipeline fails when any of them fails; merge gates come from azure-pipelines/protostar-gates.yml.
 trigger:
   branches: { include: [main] }
 pr:
@@ -64,7 +64,7 @@ jobs:
           pnpm install --frozen-lockfile
           echo "##vso[task.setvariable variable=BUNDLE_DIR]$dir"
         displayName: Frontend folder for the bundle gate
-      - template: azure-pipelines/templatecentral-gates.yml
+      - template: azure-pipelines/protostar-gates.yml
   - job: lint
     timeoutInMinutes: 20
     steps:

@@ -38,7 +38,7 @@ import sys
 SCAFFOLD = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "scaffold"))
 TS_STACKS = ("nextjs", "vite-react", "nestjs")
 STACKS = TS_STACKS + ("fastapi",)
-CI_FILE = {"github": ".github/workflows/ci.yml", "azure": "azure-pipelines/templatecentral-gates.yml"}
+CI_FILE = {"github": ".github/workflows/ci.yml", "azure": "azure-pipelines/protostar-gates.yml"}
 HEADING = re.compile(r"^(?:\*\*|#{2,4} )`([^`\s]+)`")
 TAG_EXT = {"bash": {"sh"}, "sh": {"sh"}, "shell": {"sh"}, "json": {"json"}, "python": {"py"}, "py": {"py"},
            "yaml": {"yaml", "yml"}, "yml": {"yaml", "yml"}, "toml": {"toml"}}
