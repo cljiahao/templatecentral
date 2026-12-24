@@ -289,8 +289,9 @@ az_scaffold() { # az_scaffold <project> <stack>: an 8.1.0 Azure project, committ
   done
   commit_seed "$d"
 }
-old_files() { (cd "$1" && ls azure-pipelines 2> /dev/null | grep '^templatecentral-' | tr '\n' ' '); }
-new_files() { (cd "$1" && ls azure-pipelines 2> /dev/null | grep '^protostar-' | tr '\n' ' '); }
+az_files() { local f; for f in "$1/azure-pipelines/$2"*; do [ ! -e "$f" ] || printf '%s ' "${f##*/}"; done; }
+old_files() { az_files "$1" templatecentral-; }
+new_files() { az_files "$1" protostar-; }
 stamp() { sed -n 's/.*"protostar_version": "\([^"]*\)".*/\1/p' "$1/.claude/harness.json"; }
 ALL_NEW='protostar-code-gates.yml protostar-gates.yml protostar-test-gates.yml '
 GATES_OLD=azure-pipelines/templatecentral-gates.yml
