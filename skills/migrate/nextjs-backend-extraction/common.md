@@ -19,7 +19,7 @@ Variable values by target:
 
 Run each check in order from the Next.js project root.
 
-**1a. Verify templateCentral marker**
+**1a. Verify Protostar marker**
 
 Read `AGENTS.md`. If neither `<!-- protostar: nextjs@` nor the older `<!-- templateCentral: nextjs@` is on line 1, exit:
 > "This skill requires a Next.js project scaffolded with protostar:scaffold. No changes made."

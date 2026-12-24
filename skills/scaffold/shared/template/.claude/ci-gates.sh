@@ -174,7 +174,7 @@ case "$gate" in
       while IFS= read -r f; do
         case "$f" in changelog.d/*) ;; *) continue ;; esac
         case "${f#changelog.d/}" in */*) continue ;; esac
-        # Allow-list of the file name, the one changelog.d/README.md of templateCentral documents: <slug>.<added|changed|removed|fixed|security>.md, the slug of lower-case letters, digits and '-' starting with a letter or digit. Any other character (a newline included) is refused.
+        # Allow-list of the file name, the one changelog.d/README.md of Protostar documents: <slug>.<added|changed|removed|fixed|security>.md, the slug of lower-case letters, digits and '-' starting with a letter or digit. Any other character (a newline included) is refused.
         fn=${f#changelog.d/}
         case "$fn" in *[!a-z0-9.-]* | [!a-z0-9]*) continue ;; esac
         case "$fn" in *.added.md | *.changed.md | *.removed.md | *.fixed.md | *.security.md) ;; *) continue ;; esac

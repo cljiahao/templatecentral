@@ -1,6 +1,6 @@
 # Harness reference
 
-Reference detail for the harness pointer in `AGENTS.md` (`## AI Harness`), which keeps the rules an agent obeys every turn. Seeded by templateCentral and safe to extend.
+Reference detail for the harness pointer in `AGENTS.md` (`## AI Harness`), which keeps the rules an agent obeys every turn. Seeded by Protostar and safe to extend.
 
 ## AI Harness
 

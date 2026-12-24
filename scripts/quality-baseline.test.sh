@@ -1055,7 +1055,7 @@ check "the mirror copy of a seeded file is not counted" 2 "$(sg_row 'source LOC'
 printf 'q = 5\n' >>"$SP/.claude/.harness-base/scripts/py-env.py"
 check "an edited mirror copy is counted" $((PL + 3)) "$(sg_row 'source LOC')"
 
-# an older manifest is pretty-printed (templateCentral 6.0.3, one field per line); the refresh --baseline run reads it before anything rewrites it
+# an older manifest is pretty-printed (Protostar 6.0.3, one field per line); the refresh --baseline run reads it before anything rewrites it
 sg_pretty() { printf '{\n  "templatecentral_version": "6.0.3",\n  "seeded_files": {\n    "scripts/py-env.py": {\n      "origin_hash": "%s",\n      "path": "scripts/py-env.py"\n    }\n  }\n}\n' "$(sh256 "$SP/scripts/py-env.py")" >"$SP/.claude/harness.json"; }
 sg_new sgp; sg_seed yes; sg_pretty
 check "pretty-printed manifest: the seeded file is not counted" 2 "$(sg_row 'source LOC')"

@@ -371,7 +371,7 @@ check_repo_agents_marker_not_semver() {
 
 # ── RUN ALL CHECKS ─────────────────────────────────────────────────────────────
 
-echo "=== templateCentral manifest validation ==="
+echo "=== Protostar manifest validation ==="
 echo "Checking: $PLUGIN_DIR/"
 
 check_json_syntax

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lint-skills.sh — mechanical pattern checks for templateCentral skills
+# scripts/lint-skills.sh — mechanical pattern checks for Protostar skills
 #
 # Usage:  bash scripts/lint-skills.sh [SKILLS_DIR]   (run from the repo root; default: skills)
 #
@@ -124,7 +124,7 @@ check_no_cve_identifiers() {
 }
 
 check_no_jurisdiction_specific() {
-  # templateCentral is industry- and country-neutral, so known jurisdiction-specific framework
+  # Protostar is industry- and country-neutral, so known jurisdiction-specific framework
   # names must not appear in skills. Extend the list when a new term is discovered; remove one
   # only if the project explicitly targets that jurisdiction.
   # audit/implementation.md is excluded — it names these patterns in its C6 check. TIMELESS.
@@ -539,7 +539,7 @@ check_file_line_budget() {
 }
 
 check_nesting_depth() {
-  # Skills nested more than 3 directory levels under skills/ are unreachable by templateCentral's
+  # Skills nested more than 3 directory levels under skills/ are unreachable by Protostar's
   # ref-file loader and indicate a structure drift from CONVENTIONS.md §1. TIMELESS.
   # The depth is counted from the normalised directory name, so "skills" and "skills/"
   # agree: NF>5 catches skills/a/b/c/d/file.md (4+ dirs deep). The files under any template*/ tree
@@ -2798,7 +2798,7 @@ PY
 
 # ── RUN ALL CHECKS ─────────────────────────────────────────────────────────────
 
-echo "=== templateCentral skill lint ==="
+echo "=== Protostar skill lint ==="
 echo "Checking: $SKILLS_DIR/"
 echo ""
 echo "TIMELESS"

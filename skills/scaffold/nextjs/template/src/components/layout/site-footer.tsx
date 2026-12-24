@@ -6,7 +6,7 @@ interface SiteFooterProps {
 }
 
 export function SiteFooter({
-  creditText = 'Built with templateCentral',
+  creditText = 'Built with Protostar',
   links = [],
 }: Readonly<SiteFooterProps>) {
   return (

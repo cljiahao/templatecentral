@@ -70,8 +70,8 @@ ci_var() {
   done
   [ -n "$found" ] || { gates_var "$1"; return; }
   count=$(printf '%s' "$all" | count_lines)
-  [ "$count" -ne 0 ] || die "$1 is not declared in the CI file; restore the CI file from templatecentral"
-  [ "$count" -eq 1 ] || die "$1 is declared $count times in the CI file; keep exactly one declaration, restore the CI file from templatecentral"
+  [ "$count" -ne 0 ] || die "$1 is not declared in the CI file; restore the CI file from Protostar"
+  [ "$count" -eq 1 ] || die "$1 is declared $count times in the CI file; keep exactly one declaration, restore the CI file from Protostar"
   v=${all%%$'\n'*}
   [ "$files" != "$CI_ROOT_FILES" ] || ci_var_agrees "$v" "$@"
   printf '%s\n' "$v"

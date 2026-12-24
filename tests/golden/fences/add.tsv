@@ -293,7 +293,7 @@ bad5e8b4509b8ff8a731f0508ec51e05f4db11234b2e70dcf6a8fd7287939383	skills/add/erro
 d11888b5d46bf810e95cc0bf650da8ce6b79cfac8db3d6faedf4c418c1d78f4a	skills/add/error-handling/vite-react.md	Vite + React — Error Handling	1	ts
 3364f1509f6370c372c0cec64aea7946ec97d50cadafc345d7b5762424cfa5d7	skills/add/error-handling/vite-react.md	Vite + React — Error Handling	2	tsx
 bc8e9d3db3671bdf7f67651a92b5cd6c957b83bbc0d9d928afd8d1064b2f1672	skills/add/feature/nextjs.md	1. Create the Feature Directory Structure	0	-
-b85e3289148a77ff20488369622771aabfd7c074e9f6e31a10860813bc46d5fe	skills/add/feature/nextjs.md	2. Create `types.ts`	0	ts
+b950beb551482e6ad61ba65ed731ddb9b9f5caf4852d2fc05094ada13612d8dd	skills/add/feature/nextjs.md	2. Create `types.ts`	0	ts
 61ce3274fc2bfd936c25cf97bdf1c3afadf8a6c986f43cb2147065dd3955c7a5	skills/add/feature/nextjs.md	3. Create `constants.ts`	0	ts
 f166030a86ad0993cd0e5d94bac735fcee0dc7626122188239f8c267f21d5b11	skills/add/feature/nextjs.md	4. Create API Services (in `api/`)	0	ts
 185762ef22be46f445efb58d7813703c296907fbe332c8227043504432d17ffe	skills/add/feature/nextjs.md	4. Create API Services (in `api/`)	1	ts

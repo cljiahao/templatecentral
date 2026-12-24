@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Maintainer tool, run at release time from a templateCentral checkout: writes pristine-hashes.txt beside this script.
+# Maintainer tool, run at release time from a Protostar checkout: writes pristine-hashes.txt beside this script.
 # Usage: gen-pristine-hashes.sh [--check]
 # One line per file shipped by a released version: <sha256><TAB><version><TAB><project path>.
 # harness-refresh.sh treats a project file as pristine only when its hash is on this list, so a file seeded by a released version

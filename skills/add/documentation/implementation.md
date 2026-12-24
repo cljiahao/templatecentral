@@ -1,6 +1,6 @@
 <!-- ref: add/documentation/implementation.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified; project already has the templateCentral harness seeded (scaffold or migrate). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
+     prereq: Stack identified; project already has the Protostar harness seeded (scaffold or migrate). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 ## Step 0 — Verify context
 
@@ -16,7 +16,7 @@ Follow it exactly over the existing project tree: it settles the wiki opt-in, wr
 
 ## Step 2 — Confirm the docs check is wired
 
-Seeded by `harness-kit-enforcement.md` Steps B2/B3 for any project on this templateCentral version:
+Seeded by `harness-kit-enforcement.md` Steps B2/B3 for any project on this Protostar version:
 
 ```bash
 test -f scripts/check-docs.sh

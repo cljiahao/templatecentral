@@ -4,7 +4,7 @@
 
 This document defines the non-negotiable invariants for **__TC_PROJECT_TITLE__**.
 It applies to all contributors — human and AI agent alike. When `AGENTS.md`,
-templateCentral skills, or any other guidance conflicts with this document,
+Protostar skills, or any other guidance conflicts with this document,
 **this document wins**. No PR may be merged that violates these rules without
 an explicit `## Human Approval Override` section in the PR description.
 
