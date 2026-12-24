@@ -43,7 +43,22 @@ cat >"$T/proj-settings.json" <<'J'
 }
 J
 d=$(fixture s1 .claude/settings.json "$T/proj-settings.json" "$TPL_TS")
+# the base copy of an older release (it lists a retired hook) follows the template once the merge lands
+mkdir -p "$d/.claude/.harness-base/.claude"; printf '{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"bash .claude/hooks/post-edit-typecheck.sh"}]}]}}\n' >"$d/.claude/.harness-base/.claude/settings.json"
 out=$(run "$d" .claude/settings.json); check "settings: merge exits 0" 0 $?
+check "settings: the base copy now equals the new template" "$(sha "$TPL_TS")" "$(sha "$d/.claude/.harness-base/.claude/settings.json")"
+# a linked base copy, or a linked folder above it, is never written through
+for link in .claude/.harness-base/.claude/settings.json .claude/.harness-base/.claude .claude/.harness-base; do
+  dl=$(fixture "l-${link//\//-}" .claude/settings.json "$T/proj-settings.json" "$TPL_TS"); out_dir=$T/outside-${link//\//-}
+  mkdir -p "$out_dir/.claude"; echo '{}' >"$out_dir/.claude/settings.json"; mkdir -p "$dl/$(dirname "$link")"
+  case "$link" in
+    *.json) ln -s "$out_dir/.claude/settings.json" "$dl/$link" ;;
+    */.claude) ln -s "$out_dir/.claude" "$dl/$link" ;;
+    *) ln -s "$out_dir" "$dl/$link" ;;
+  esac
+  run "$dl" .claude/settings.json >/dev/null; check "base link $link: merge exits 0" 0 $?
+  check "base link $link: the file outside is untouched" '{}' "$(cat "$out_dir/.claude/settings.json")"
+done
 f=$d/.claude/settings.json
 check "settings: project deny kept" True "$(jq_py "$f" '"Read(./private/**)" in d["permissions"]["deny"] and "Bash(rm -rf *)" in d["permissions"]["deny"]')"
 check "settings: seeded deny present" True "$(jq_py "$f" '"Bash(eval *)" in d["permissions"]["deny"] and "Read(**/*.pem)" in d["permissions"]["deny"]')"
@@ -125,7 +140,9 @@ check "changelog: project history still there" 1 "$(grep -c 'real history' "$d/C
 # ---- verify-harness.sh
 cp "$TPL_VH" "$T/vh-clean.sh"
 d=$(fixture v1 .claude/verify-harness.sh "$T/vh-clean.sh" "$TPL_VH"); chmod 755 "$d/.claude/verify-harness.sh"
+mkdir -p "$d/.claude/.harness-base/.claude"; printf 'old release\n' >"$d/.claude/.harness-base/.claude/verify-harness.sh"
 out=$(run "$d" .claude/verify-harness.sh); check "verify: unchanged project file merges" 0 $?
+check "verify: the base copy now equals the new template" "$(sha "$TPL_VH")" "$(sha "$d/.claude/.harness-base/.claude/verify-harness.sh")"
 check "verify: sidecar removed" no "$([ -e "$d/.claude/verify-harness.sh.templatecentral-new" ] && echo yes || echo no)"
 check "verify: mode kept" 755 "$(if stat -f %Lp "$d/.claude/verify-harness.sh" >/dev/null 2>&1; then stat -f %Lp "$d/.claude/verify-harness.sh"; else stat -c %a "$d/.claude/verify-harness.sh"; fi)"
 { cat "$TPL_VH"; printf '%s\n' 'echo "guard=project-extra"' 'echo "second project line"'; } >"$T/vh-extra.sh"
