@@ -285,7 +285,7 @@ tc_root_seeded_name() {
   return 1
 }
 
-# adoption_manifest_entries <project-dir>: prints "sha256 path" for every HEAD manifest row that the harness verifiably owns: the path is plain and relative, it is listed in .claude/seeded-paths.txt (under scripts/ one level deep, .lefthook/ or .claude/) or is one of the named root files (tc_root_seeded_name), and it is a regular file at HEAD whose blob hashes to the row. Any other row is left out, so whatever it points at is counted. Call it only after adoption_bootstrap granted. It returns 1 when the manifest or the path list cannot be read.
+# adoption_manifest_entries <project-dir>: prints "sha256 path" for every HEAD manifest row that the harness verifiably owns: the path is plain and relative, it is under .claude/ (never .claude/.harness-base/ or harness.json; no listing needed, since not every seeded hook is listed), or it is listed in .claude/seeded-paths.txt (under scripts/ one level deep or .lefthook/), or it is one of the named root files (tc_root_seeded_name), and in every case it is a regular file at HEAD whose blob hashes to the row. Any other row is left out, so whatever it points at is counted. Call it only after adoption_bootstrap granted. It returns 1 when the manifest or the path list cannot be read.
 adoption_manifest_entries() {
   local dir=${1:-.} hj allow h p line mode type have ok
   hj=$(git -C "$dir" show HEAD:./.claude/harness.json 2> /dev/null) || return 1
@@ -293,11 +293,13 @@ adoption_manifest_entries() {
   hj=$(printf '%s\n' "$hj" | tr -d '\r')
   allow=$'\n'$(printf '%s\n' "$allow" | tr -d '\r')$'\n'
   while IFS=' ' read -r h p; do
-    case "$p" in /* | *..* | "") continue ;; esac
+    case "$p" in /* | *..* | ./* | */./* | *//* | "") continue ;; esac
     ok=0
     case "$p" in
       scripts/*/*) ;;
-      scripts/* | .lefthook/* | .claude/*) case "$allow" in *$'\n'"$p"$'\n'*) ok=1 ;; esac ;;
+      .claude/.harness-base/* | .claude/harness.json) ;;
+      .claude/*) ok=1 ;;
+      scripts/* | .lefthook/*) case "$allow" in *$'\n'"$p"$'\n'*) ok=1 ;; esac ;;
     esac
     if [ "$ok" = 0 ] && tc_root_seeded_name "$p"; then ok=1; fi
     [ "$ok" = 1 ] || continue

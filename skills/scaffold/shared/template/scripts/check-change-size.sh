@@ -7,7 +7,7 @@
 # Budgets (env overrides): CHANGE_SIZE_MAX_LINES lines added plus deleted, CHANGE_SIZE_MAX_FILES files changed.
 # Not counted: paths matching .claude/change-size-exclude.txt (lockfiles; CHANGE_SIZE_EXCLUDE_FILE names another list), files marked linguist-generated in .gitattributes, and seeded files that are unchanged and still hash to their row in .claude/harness.json (seeded-diff.sh --seeded-head holds that rule).
 # A binary, a file git does not diff as text and every untracked file weighs max(its newline count, one line per 4 KB). A changed text file weighs max(the lines git reports, one line per 4 KB of its changed lines), so a minified or one-line file still weighs its size.
-# Harness bootstrap (lib.sh adoption_bootstrap: the first push of an adoption or refresh branch): lockfiles at the project root, the .harness-base copies that hash to their manifest row, .claude/harness.json and .claude/gate-baseline.txt are not counted. Project lines still count against the same budgets. The baseline's content is gate-ratchet.sh's to judge, not this gate's.
+# Harness bootstrap (lib.sh adoption_bootstrap: the first push of an adoption or refresh branch): lockfiles at the project root, the .harness-base copies that hash to their manifest row, .claude/harness.json and .claude/gate-baseline.txt are not counted. A row under .claude/ needs no .claude/seeded-paths.txt line; a scripts/ or .lefthook/ row does. Project lines still count against the same budgets. The baseline's content is gate-ratchet.sh's to judge, not this gate's.
 # Exit: 0 within budget, 1 over budget, 2 it could not measure (no git, no base ref, bad budget).
 # Usage: bash scripts/check-change-size.sh [base-ref]
 set -uo pipefail
