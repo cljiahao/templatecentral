@@ -256,8 +256,8 @@ check_no_old_skill_prefix() {
   top=$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" rev-parse --show-toplevel 2>/dev/null || true)
   # In a checkout only tracked files are read; a plain directory has no index to go by.
   [[ "$top" != "$root" ]] || mode=
-  hits=$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" grep ${mode:+"$mode"} -z -nI -F -e "$old:" -- . \
-    ':(exclude)CHANGELOG.md' ':(exclude)tests/fixtures' ':(exclude,glob)**/superseded-*.txt' | tr '\000' '\001') || rc=$?
+  hits=$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" grep ${mode:+"$mode"} -nI -F -e "$old:" -- . \
+    ':(exclude)CHANGELOG.md' ':(exclude)tests/fixtures' ':(exclude,glob)**/superseded-*.txt') || rc=$?
   if ((rc > 1)); then
     fail "Old skill prefix: git grep failed with status $rc, so the repository was not checked"
     return
@@ -278,12 +278,11 @@ check_no_old_skill_prefix() {
         }
     }
     $0 != "" {
-      # A path may hold ":", so the fields are split on the NUL that git writes, carried here as \001.
-      split($0, part, "\001")
+      split($0, part, ":")
       if (part[1] == "README.md" && from && part[2] + 0 > from && part[2] + 0 < to) next
-      text = part[3]
+      text = substr($0, length(part[1]) + length(part[2]) + 3)
       while ((i = index(text, marker)) > 0) text = substr(text, 1, i - 1) substr(text, i + length(marker))
-      if (index(text, old ":")) print part[1] ":" part[2] ":" part[3]
+      if (index(text, old ":")) print
     }')
   report "$hits" \
     "Old skill prefix found — name the skill protostar:<skill>" \
