@@ -301,6 +301,44 @@ bash "$T/clone/skills/migrate/general/gen-pristine-hashes.sh" --check >/dev/null
 grep -v "$RL\$" "$T/clone/skills/migrate/general/pristine-hashes.txt" >"$T/short" && cp "$T/short" "$T/clone/skills/migrate/general/pristine-hashes.txt"
 bash "$T/clone/skills/migrate/general/gen-pristine-hashes.sh" --check >/dev/null 2>&1; check "8 --check refuses the short list" 1 $?
 
+# doc_body <tag> <doc> <path> <out>: the first fenced block after the line naming <path>, as releases before 7.0.0 shipped a seeded file
+doc_body() { git -C "$ROOT" show "$1:skills/scaffold/$2" | awk -v l="**\`$3\`**" 'index($0, l) == 1 { a = 1; next } a && /^```/ { if (inb) exit; inb = 1; next } inb' >"$4"; [ -s "$4" ]; }
+
+echo "== 9 an unedited docs/CONSTITUTION.md of releases 4.5.0 to 5.0.1 is replaced; an edited one is kept"
+CON=docs/CONSTITUTION.md
+for spec in v4.5.0:nestjs/source-files.md v4.6.0:nestjs/source-files.md v5.0.1:shared/harness-kit.md; do
+  tag=${spec%%:*}
+  doc_body "$tag" "${spec#*:}" "$CON" "$T/con.$tag" || { echo "FAIL 9 fetch $tag"; fail=1; continue; }
+  seed "$T/c-$tag" || exit 1
+  record "$T/c-$tag" "$CON" "$T/con.$tag"; commit "$T/c-$tag" seed
+  cp -R "$T/c-$tag" "$T/ce-$tag"; printf 'Our own rule: every change has a ticket.\n' >>"$T/ce-$tag/$CON"; commit "$T/ce-$tag" edited
+  out=$(run "$T/c-$tag" --apply)
+  contains "9 $tag: apply replaces the unedited file" "wrote    $CON" "$out"
+  check "9 $tag: no token is left in the file" 0 "$(grep -c '__TC_' "$T/c-$tag/$CON")"
+  check "9 $tag: the project's title text is kept" 1 "$(grep -c 'invariants for \*\*\[Project Name\]\*\*' "$T/c-$tag/$CON")"
+  check "9 $tag: the file has the current template's line count" "$(wc -l <"$ROOT/skills/scaffold/shared/template-late/$CON")" "$(wc -l <"$T/c-$tag/$CON")"
+  out=$(run "$T/ce-$tag" --apply)
+  contains "9 $tag control: an edited copy is held as modified" "MODIFIED" "$(printf '%s\n' "$out" | grep "$CON")"
+  check "9 $tag control: the edit stays" 1 "$(grep -c 'every change has a ticket' "$T/ce-$tag/$CON")"
+done
+
+# The project has no record of the hook, so only the released list can prove it: a matching record in harness.json removes it on its own.
+echo "== 10 the retired hooks as release 4.5.0 shipped them are removed with no record to lean on"
+for h in post-edit-typecheck subagent-stop; do
+  for st in nestjs nextjs vite-react fastapi; do
+    d="$T/h45-$h-$st"
+    doc_body v4.5.0 "$st/source-files.md" ".claude/hooks/$h.sh" "$T/$h.$st" || { echo "FAIL 10 fetch $st $h"; fail=1; continue; }
+    seed "$d" || exit 1
+    cp "$T/$h.$st" "$d/.claude/hooks/$h.sh"; cp -R "$d" "$d-edited"; echo '# mine' >>"$d-edited/.claude/hooks/$h.sh"
+    commit "$d" seed; commit "$d-edited" seed
+    out=$(run "$d" --apply)
+    contains "10 $st: apply removes the 4.5.0 $h.sh" "removed  .claude/hooks/$h.sh" "$out"
+    check "10 $st: $h.sh is gone" no "$(exists "$d/.claude/hooks/$h.sh")"
+    run "$d-edited" --apply >/dev/null
+    check "10 $st control: an edited $h.sh stays" yes "$(exists "$d-edited/.claude/hooks/$h.sh")"
+  done
+done
+
 echo "== the generated lists are current and cover the fixtures"
 for f in verify-harness.v5.7.0 session-context.v6.0.0 post-edit-typecheck.v5.0.1 post-tool-failure.v5.7.0; do
   h=$(sha "$FIX/$f.body")
