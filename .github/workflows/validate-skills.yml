@@ -190,8 +190,6 @@ jobs:
         run: bash scripts/regen-harness-retired.test.sh
       - name: Pristine history tests
         run: bash scripts/pristine-history.test.sh
-      - name: Renamed project keys tests
-        run: bash scripts/rename-keys.test.sh
 
   harness-refresh-toolchain-tests:
     name: Harness refresh toolchain tests
@@ -208,6 +206,22 @@ jobs:
           fetch-tags: true
       - name: Harness refresh toolchain tests
         run: bash scripts/harness-refresh-toolchain.test.sh
+
+  rename-tests:
+    name: Rename tests
+    needs: changes
+    if: needs.changes.outputs.mode != 'docs-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Renamed project keys tests
+        run: bash scripts/rename-keys.test.sh
       - name: Renamed marker tests
         run: bash scripts/rename-markers.test.sh
 
@@ -1155,6 +1169,7 @@ jobs:
       - harness-refresh-tests-2
       - harness-refresh-tests-3
       - harness-refresh-toolchain-tests
+      - rename-tests
       - complexity-real-tests
       - refresh-adopt-route-tests-1
       - refresh-adopt-route-tests-2
