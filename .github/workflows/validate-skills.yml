@@ -136,6 +136,8 @@ jobs:
         run: bash scripts/harness-refresh.test.sh --check-shards-selftest
       - name: Harness refresh tests, shard 1 of 3
         run: bash scripts/harness-refresh.test.sh --shard 1/3
+      - name: Pristine history tests
+        run: bash scripts/pristine-history.test.sh
 
   harness-refresh-tests-2:
     name: Harness refresh tests, shard 2/3
@@ -188,8 +190,6 @@ jobs:
         run: bash scripts/harness-refresh-keys.test.sh
       - name: Regen-harness retired rows tests
         run: bash scripts/regen-harness-retired.test.sh
-      - name: Pristine history tests
-        run: bash scripts/pristine-history.test.sh
 
   harness-refresh-toolchain-tests:
     name: Harness refresh toolchain tests
