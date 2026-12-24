@@ -175,7 +175,7 @@ if [ "$PART" = tail ]; then
     stop "$AG has malformed protostar-tail (or older templatecentral-tail) markers ($nb BEGIN, $ne END): want exactly one of each"
   fi
   [ "$mixed" -eq 0 ] || stop "$AG has malformed protostar-tail markers: BEGIN of one name (protostar or templatecentral) with END of the other"
-  [ "$bl" -lt "$el" ] || stop "$AG has the tail END marker before BEGIN"
+  [ "$bl" -lt "$el" ] || stop "$AG has the protostar-tail (or older templatecentral-tail) END marker before BEGIN"
   nonl=0
   [ -z "$(tail -c 1 "$AG")" ] || nonl=1
   # A symlinked AGENTS.md (say to CLAUDE.md) is followed, so the link survives and the target is replaced.
