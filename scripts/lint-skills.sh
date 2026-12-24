@@ -24,7 +24,7 @@ SKILLS_DIR="${1:-skills}"
 while [[ ${#SKILLS_DIR} -gt 1 && "$SKILLS_DIR" == */ ]]; do SKILLS_DIR=${SKILLS_DIR%/}; done
 FAILED=0
 
-# HARNESS_SCHEMA_VERSION — the AGENTS.md line-1 marker (`<!-- templateCentral: <stack>@X.Y.Z -->`)
+# HARNESS_SCHEMA_VERSION — the AGENTS.md line-1 marker (`<!-- protostar: <stack>@X.Y.Z -->`)
 # is a MIGRATION SCHEMA FLOOR, not the plugin's semver. migrate Phase 0 reads it as
 # "@<this> or later → no migration needed". It must stay PINNED at the version where the
 # current harness structure was established, and only bump when the harness structure changes
@@ -1335,7 +1335,7 @@ check_no_version_pins() {
   # Catches: scoped npm pins (@org/pkg@version), unscoped npm pins (pkg@X.Y.Z),
   # and Python exact pins (pkg==X.Y). Exclusions:
   #   shadcn@latest: the official shadcn CLI invocation, not a dependency pin
-  #   templateCentral: schema markers (<!-- templateCentral: stack@X.Y.Z -->)
+  #   protostar: schema markers (<!-- protostar: stack@X.Y.Z -->)
   #   "packageManager" field: corepack requires an exact version in this field by design
   #   import-linter==X.Y.Z: the seeded layer contract reads its semantics from the version, so a later release must not change it unseen; versions.txt records it
   #   uv==X.Y.Z: the one exact Python pin (the seeded Dockerfile, CI and docs install uv itself); versions.txt records it and check-versions.sh enforces every copy
@@ -1947,7 +1947,7 @@ check_harness_version_matches_plugin() {
 }
 
 check_agents_marker_not_drifted_to_semver() {
-  # The AGENTS.md line-1 marker (`<!-- templateCentral: <stack>@X.Y.Z -->`) is a migration schema
+  # The AGENTS.md line-1 marker (`<!-- protostar: <stack>@X.Y.Z -->`) is a migration schema
   # floor, NOT plugin semver. Legitimate values: @1.0.0 (migrate light-adoption / legacy examples)
   # and @HARNESS_SCHEMA_VERSION (full current harness). The failure mode this guards against is a
   # well-meaning "version bump" pushing a marker UP to the plugin semver (e.g. 4.5.0), which would
@@ -1956,7 +1956,7 @@ check_agents_marker_not_drifted_to_semver() {
   header "AGENTS.md schema marker not drifted above HARNESS_SCHEMA_VERSION ($HARNESS_SCHEMA_VERSION)"
   # Only the marker comment counts; prose mentions like "@4.0.0 through @4.x" are ignored.
   # Numeric per-component compare in awk instead of a sort -V subshell per marker.
-  report "$(grep -rnoE '<!-- templateCentral: [a-z<>-]+@[0-9]+\.[0-9]+\.[0-9]+' "$SKILLS_DIR/" 2>/dev/null \
+  report "$(grep -rnoE '<!-- (protostar|templateCentral): [a-z<>-]+@[0-9]+\.[0-9]+\.[0-9]+' "$SKILLS_DIR/" 2>/dev/null \
     | awk -v floor="$HARNESS_SCHEMA_VERSION" '
         BEGIN { split(floor, f, ".") }
         {

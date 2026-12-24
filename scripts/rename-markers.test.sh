@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+# scripts/rename-markers.test.sh — the markers and the waiting-file suffix written into users' projects that move from templatecentral to protostar.
+# Usage: bash scripts/rename-markers.test.sh   (needs the v8.1.0 tag: git fetch --tags)
+# Threat model: a project that uses an old and a new name side by side to lose user text, hide a waiting file, or have a refresh counted as complete when it is not. Probe letters follow the probe list in the PR body.
+# Allow-list: the two known forms of each name, matched exactly, and nothing else.
+# Will not catch: a marker a user edits by hand.
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OLD_REL=v8.1.0
+PASS=0
+FAIL=0
+# shellcheck source=scripts/assert-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/assert-lib.sh" || { echo "rename-markers.test.sh: scripts/assert-lib.sh missing" >&2; exit 2; }
+declare -F check > /dev/null || { echo "rename-markers.test.sh: scripts/assert-lib.sh incomplete" >&2; exit 2; }
+has() { if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL: $3 — [$1] not in [$2]"; fi; }
+git -C "$REPO_ROOT" rev-parse --verify --quiet "$OLD_REL^{commit}" > /dev/null || { echo "rename-markers.test: tag $OLD_REL not found; fetch full history and tags (CI: fetch-depth 0 and fetch-tags true; locally: git fetch --tags)" >&2; exit 2; }
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/rename-markers.XXXXXX") || exit 2
+trap 'rm -rf "$T"' EXIT
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null TC_REFRESH_SKIP_BUILD_CHECK=1
+unset CI TF_BUILD GITHUB_ACTIONS BASE_REF GITHUB_BASE_REF SYSTEM_PULLREQUEST_TARGETBRANCH GATE_BASE LABELS
+
+NEW_BM='<!-- BEGIN:protostar-tail (managed by protostar Step G; edits inside are overwritten; put repo rules outside) -->'
+NEW_EM='<!-- END:protostar-tail -->'
+OLD_BM='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
+OLD_EM='<!-- END:templatecentral-tail -->'
+OLD_NAMES='templatecentral-(new|tail|check-deps)|<!-- templatecentral|templatecentral: lefthook'
+
+mkdir -p "$T/old" "$T/new" "$T/bin" "$T/nodebin"
+git -C "$REPO_ROOT" archive "$OLD_REL" skills .claude-plugin | tar -x -C "$T/old" || exit 2
+cp -R "$REPO_ROOT/skills" "$REPO_ROOT/.claude-plugin" "$T/new/" || exit 2
+sed 's/"version": *"[^"]*"/"version": "9.0.0"/' "$REPO_ROOT/.claude-plugin/plugin.json" > "$T/new/.claude-plugin/plugin.json"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/new/skills/migrate/general/harness-live.sh"
+for b in lefthook gitleaks; do printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/$b"; chmod +x "$T/bin/$b"; done
+ln -s "$(command -v node)" "$T/nodebin/node"
+RP="$T/bin:$T/nodebin:/usr/bin:/bin"
+GEN="$T/new/skills/migrate/general"
+
+# scaffold <plugin dir> <project> <stack>: the scaffold copy steps.
+scaffold() {
+  local C="$1/skills/scaffold/shared/tc-copy.sh" d=$2 s=$3 p ci
+  mkdir -p "$d"
+  for p in base stack agents settings late ci; do
+    ci=''; [ "$p" != ci ] || ci=github
+    TC_STACK=$s TC_PART=$p TC_CI=$ci bash "$C" "$d" > "$d.copy.log" 2>&1 || { echo "FAIL: scaffold $s part $p: $(tail -n 3 "$d.copy.log")"; FAIL=$((FAIL + 1)); }
+  done
+  case "$s" in
+    fastapi) printf '[project]\nname = "demo"\nversion = "0.0.0"\ndependencies = ["fastapi"]\n' > "$d/pyproject.toml" ;;
+    nextjs) echo '{"dependencies":{"next":"1"}}' > "$d/package.json"; : > "$d/next.config.mjs" ;;
+    nestjs) echo '{"dependencies":{"@nestjs/core":"1"}}' > "$d/package.json" ;;
+    vite-react) echo '{"dependencies":{"react":"1"},"devDependencies":{"vite":"1"}}' > "$d/package.json"; : > "$d/vite.config.ts" ;;
+  esac
+  printf '@AGENTS.md\n' > "$d/CLAUDE.md"
+  for p in tail manifest finish; do
+    [ "$p" != finish ] || { sed -e 's/__TC_PROJECT_TITLE__/Demo App/' -e 's/\[Fill in:[^]]*\]/Demo/g' "$d/docs/CONSTITUTION.md" > "$d.title" && cp "$d.title" "$d/docs/CONSTITUTION.md"; }
+    TC_STACK=$s TC_PART=$p TC_CI='' bash "$C" "$d" > "$d.copy.log" 2>&1 || { echo "FAIL: scaffold $s $p: $(tail -n 5 "$d.copy.log")"; FAIL=$((FAIL + 1)); }
+  done
+}
+commit_seed() { (cd "$1" && git init -q -b main && git add -A && git commit -qm seed && git update-ref refs/remotes/origin/main HEAD && git checkout -qb work); }
+commit_work() { (cd "$1" && git add -A && git commit -qm "$2"); }
+refresh() { OUT=$(PATH=$RP bash "$GEN/harness-refresh.sh" "$1" --apply "${@:2}" 2>&1); EC=$?; }
+trim() { OUT=$(bash "$GEN/agents-trim.sh" "$1" 2>&1); EC=$?; }
+tail_part() { OUT=$(TC_STACK=nestjs TC_PART=tail TC_CI='' bash "$T/new/skills/scaffold/shared/tc-copy.sh" "$1" 2>&1); EC=$?; }
+sum() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1" | cut -d' ' -f1; else sha256sum -- "$1" | cut -d' ' -f1; fi; }
+version_of() { grep -oE "\"$2_version\": \"[0-9.]+\"" "$1/.claude/harness.json" | grep -oE '[0-9][0-9.]+'; }
+
+# ---- a b c: a waiting file, under either suffix or both ----
+scaffold "$T/old" "$T/base" nestjs
+commit_seed "$T/base"
+F=scripts/check-docs.sh
+# waiting <name> <suffix>...: an edited seeded file with a waiting new version under each suffix.
+waiting() {
+  local d="$T/$1" s
+  cp -R "$T/base" "$d"; shift
+  printf '# mine\n' >> "$d/$F"
+  for s in "$@"; do printf 'waiting %s\n' "$s" > "$d/$F.$s"; done
+  commit_work "$d" edit
+}
+stamped() { check "" "$(version_of "$1" protostar | grep -x 9.0.0; version_of "$1" templatecentral | grep -x 9.0.0)" "$2: the version is not stamped"; }
+
+waiting a templatecentral-new
+refresh "$T/a"
+check 1 "$EC" "probe a: the refresh reports a waiting file"
+has "$F.templatecentral-new" "$OUT" "probe a: the old waiting file is named"
+stamped "$T/a" "probe a"
+check "waiting templatecentral-new" "$(cat "$T/a/$F.templatecentral-new")" "probe a: the old waiting file is not written over"
+check 0 "$([ -e "$T/a/$F.protostar-new" ] && echo 1 || echo 0)" "probe a: no second new version is written beside it"
+refresh "$T/a" --allow-dirty
+stamped "$T/a" "probe a, second run"
+OUT=$(bash "$GEN/harness-refresh.sh" "$T/a" --keep "$F" 2>&1); EC=$?
+check 1 "$([ "$EC" -ne 0 ] && echo 1 || echo 0)" "probe a: --keep refuses while the old file waits"
+has "$F.templatecentral-new" "$OUT" "probe a: --keep names it"
+
+waiting b protostar-new
+refresh "$T/b"
+check 1 "$EC" "probe b: the refresh reports a waiting file"
+has "$F.protostar-new" "$OUT" "probe b: the new waiting file is named"
+stamped "$T/b" "probe b"
+check "waiting protostar-new" "$(cat "$T/b/$F.protostar-new")" "probe b: the waiting file is not written over"
+
+waiting c templatecentral-new protostar-new
+refresh "$T/c"
+check 1 "$EC" "probe c: the refresh reports the waiting files"
+has "$F.templatecentral-new and $F.protostar-new" "$OUT" "probe c: both are reported"
+stamped "$T/c" "probe c"
+OUT=$(bash "$GEN/harness-merge.sh" "$T/c" "$F" 2>&1); EC=$?
+check 1 "$EC" "probe c: the merge refuses to pick one"
+has "both $F.templatecentral-new and $F.protostar-new wait" "$OUT" "probe c: the cause is named"
+for s in templatecentral-new protostar-new; do check "waiting $s" "$(cat "$T/c/$F.$s" 2>&1)" "probe c: $s is neither overwritten nor deleted"; done
+# A merge takes the one waiting file there is, whichever name it has.
+for s in templatecentral-new protostar-new; do
+  d="$T/merge-$s"; cp -R "$T/base" "$d"
+  { cat "$d/$F"; echo '# newer'; } > "$d/$F.$s"
+  OUT=$(bash "$GEN/harness-merge.sh" "$d" "$F" 2>&1); EC=$?
+  check 0 "$EC" "merge takes a lone $s file ($OUT)"
+  check "# newer" "$(tail -n 1 "$d/$F")" "merge of $s: the content is taken"
+  check 0 "$([ -e "$d/$F.$s" ] && echo 1 || echo 0)" "merge of $s: the waiting file is removed"
+done
+
+# ---- d: tail markers that are not one pair of one name ----
+refused() { # refused <name> <what> <line>...
+  local d="$T/d-$1" what=$2
+  cp -R "$T/base" "$d"; shift 2
+  { printf '<!-- templateCentral: nestjs@6.0.0 -->\ntop\n'; printf '%s\n' "$@"; printf 'bottom\n'; } > "$d/AGENTS.md"
+  cp "$d/AGENTS.md" "$d.before"
+  tail_part "$d"
+  check 1 "$([ "$EC" -ne 0 ] && echo 1 || echo 0)" "probe d: the tail part refuses $what ($OUT)"
+  check 0 "$(cmp -s "$d.before" "$d/AGENTS.md"; echo $?)" "probe d: the tail part leaves the file unchanged on $what"
+  trim "$d"
+  has "nothing changed" "$OUT" "probe d: the trim says so on $what"
+  check 0 "$(cmp -s "$d.before" "$d/AGENTS.md"; echo $?)" "probe d: the trim leaves the file unchanged on $what"
+}
+refused both "an old and a new block" "$OLD_BM" mine "$OLD_EM" "$NEW_BM" mine "$NEW_EM"
+refused new2 "a doubled new block" "$NEW_BM" mine "$NEW_EM" "$NEW_BM" mine "$NEW_EM"
+refused old2 "a doubled old block" "$OLD_BM" mine "$OLD_EM" "$OLD_BM" mine "$OLD_EM"
+refused mix1 "an old BEGIN with a new END" "$OLD_BM" mine "$NEW_EM"
+refused mix2 "a new BEGIN with an old END" "$NEW_BM" mine "$OLD_EM"
+refused lone "a lone BEGIN" "$NEW_BM" mine
+refused order "END before BEGIN" "$NEW_EM" mine "$NEW_BM"
+
+# ---- e: a near miss is not a marker ----
+n=0
+for near in '<!-- BEGIN:protostar-tail -->' "${NEW_BM/Step G/Step H}" "${OLD_BM/templatecentral-tail/protostar-tail}" "${NEW_BM/protostar-tail/templatecentral-tail}" "${NEW_BM/BEGIN:protostar/BEGIN:Protostar}" " $NEW_BM" "$NEW_BM trailing"; do
+  n=$((n + 1)); d="$T/e-$n"; mkdir -p "$d"
+  printf '%s\nmine\n' "$near" > "$d/AGENTS.md"
+  tail_part "$d"
+  check 0 "$EC" "probe e: the tail part treats [$near] as text ($OUT)"
+  check "$near|mine" "$(head -n 2 "$d/AGENTS.md" | paste -sd '|' -)" "probe e: [$near] stays"
+  check 1 "$(grep -cxF -- "$NEW_BM" "$d/AGENTS.md")" "probe e: one real block beside [$near]"
+done
+for near in '<!-- protostarX: nestjs@6.0.0 -->' '<!--protostar: nestjs@6.0.0 -->' '<!-- Protostar: nestjs@6.0.0 -->' '<!-- protostar: nestjs@6.0.0 --> x'; do
+  d="$T/e-line"; rm -rf "$d"; mkdir -p "$d"
+  printf '%s\nmine\n' "$near" > "$d/AGENTS.md"; cp "$d/AGENTS.md" "$d.before"
+  trim "$d"; check 2 "$EC" "probe e: the trim finds no line-1 marker in [$near]"
+  OUT=$(bash "$T/new/skills/cleanup/remove-example/remove-example.sh" "$d" 2>&1); EC=$?
+  has "no protostar" "$OUT" "probe e: remove-example finds no line-1 marker in [$near]"
+  check 0 "$(cmp -s "$d.before" "$d/AGENTS.md"; echo $?)" "probe e: [$near] leaves the file unchanged"
+done
+for name in protostar templateCentral; do
+  d="$T/e-line"; rm -rf "$d"; mkdir -p "$d"
+  printf '<!-- %s: nestjs@6.0.0 -->\n' "$name" > "$d/AGENTS.md"
+  OUT=$(bash "$T/new/skills/cleanup/remove-example/remove-example.sh" "$d" 2>&1); EC=$?
+  check 0 "$([[ "$OUT" == *"no protostar"* ]] && echo 1 || echo 0)" "remove-example reads the $name marker ($OUT)"
+done
+
+# ---- f g j: an 8.1.0 project moves to the new names ----
+d="$T/r"; cp -R "$T/base" "$d"
+git -C "$d" checkout -q main
+awk 'NR == 1 { print; print ""; print "Team rule above."; next } { print } END { print ""; print "Team rule below the tail." }' "$d/AGENTS.md" > "$d.agents" && cp "$d.agents" "$d/AGENTS.md"
+check 1 "$(grep -cxF -- "$OLD_BM" "$d/AGENTS.md")" "probe f fixture: an 8.1.0 project holds the old pair"
+commit_work "$d" rules
+git -C "$d" update-ref refs/remotes/origin/main HEAD && git -C "$d" checkout -qB work
+# outside <file>: every byte but line 1 and the managed block.
+outside() { awk 'NR == 1 { next } /^<!-- BEGIN:[a-z]+-tail/ { b = 1 } !b { print } /^<!-- END:[a-z]+-tail/ { b = 0 }' "$1"; }
+outside "$d/AGENTS.md" > "$d.outside"
+base_sha=$(git -C "$d" rev-parse HEAD)
+refresh "$d"; check 0 "$EC" "probe f: the refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
+check '<!-- protostar: nestjs@6.0.0 -->' "$(head -n 1 "$d/AGENTS.md")" "probe f: the refresh rewrites line 1"
+check 1 "$(grep -cxF -- "$OLD_BM" "$d/AGENTS.md")" "probe f: the refresh rewrites only the line-1 marker"
+trim "$d"; check 0 "$EC" "probe f: the trim succeeds ($OUT)"
+check 1 "$(grep -cxF -- "$NEW_BM" "$d/AGENTS.md")" "probe f: the BEGIN line is new"
+check 1 "$(grep -cxF -- "$NEW_EM" "$d/AGENTS.md")" "probe f: the END line is new"
+check 0 "$(grep -ciE "$OLD_NAMES" "$d/AGENTS.md")" "probe f: no old marker is left"
+outside "$d/AGENTS.md" > "$d.outside.after"
+check 0 "$(cmp -s "$d.outside" "$d.outside.after"; echo $?)" "probe f: text outside line 1 and the tail is byte-identical"
+commit_work "$d" refresh
+git -C "$d" update-ref refs/remotes/origin/main "$base_sha"
+git -C "$d" show "$base_sha:.claude/verify-harness.sh" > "$T/vh.sh"
+OUT=$(cd "$d" && bash "$T/vh.sh" --base origin/main 2>&1); EC=$?
+check 0 "$EC" "probe j: the 8.1.0 verify-harness accepts the refresh commit ($(printf '%s' "$OUT" | tail -n 3))"
+git -C "$d" show "$base_sha:.claude/ci-gates.sh" > "$d/.claude/ci-gates.sh"
+OUT=$(cd "$d" && bash .claude/ci-gates.sh ratchet main 2>&1); EC=$?
+check 0 "$EC" "probe j: the 8.1.0 ratchet accepts ($(printf '%s' "$OUT" | tail -n 3))"
+git -C "$d" checkout -q -- .claude/ci-gates.sh
+OUT=$(cd "$d" && bash .claude/ci-gates.sh changesize main 2>&1); EC=$?
+check 0 "$EC" "probe j: change-size passes ($(printf '%s' "$OUT" | tail -n 3))"
+refresh "$d"; check 0 "$EC" "probe g: a second refresh succeeds ($(printf '%s' "$OUT" | tail -n 5))"
+trim "$d"; check 0 "$EC" "probe g: a second trim succeeds ($OUT)"
+check "" "$(git -C "$d" status --porcelain)" "probe g: a second run on the same version changes nothing"
+# A newer version under the old name keeps its number.
+d="$T/floor"; cp -R "$T/base" "$d"
+sed '1s/@6\.0\.0 -->/@7.0.0 -->/' "$d/AGENTS.md" > "$d.agents" && cp "$d.agents" "$d/AGENTS.md"
+trim "$d"; check '<!-- protostar: nestjs@7.0.0 -->' "$(head -n 1 "$d/AGENTS.md")" "a newer marker is renamed, never lowered"
+
+# ---- h: a new scaffold holds only new names ----
+for s in nextjs vite-react fastapi nestjs; do
+  d="$T/h-$s"; scaffold "$T/new" "$d" "$s"
+  check "<!-- protostar: $s@6.0.0 -->" "$(head -n 1 "$d/AGENTS.md")" "probe h $s: line 1 is new"
+  check 1 "$(grep -cxF -- "$NEW_BM" "$d/AGENTS.md")" "probe h $s: the tail markers are new"
+  # hook-shim.sh is the one seeded file that names an old form, to read it.
+  check "" "$(cd "$d" && grep -rilE "$OLD_NAMES" . --exclude=hook-shim.sh | head -n 5)" "probe h $s: no seeded file holds an old name"
+done
+
+# ---- i: the hook shim ----
+d="$T/shim"; mkdir -p "$d/scripts" "$d/.venv/bin"
+git -C "$d" init -q -b main
+cp "$T/new/skills/scaffold/shared/template-py/scripts/hook-shim.sh" "$d/scripts/"
+printf 'pre-commit:\n  jobs: []\n' > "$d/lefthook.yml"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$d/.venv/bin/lefthook"; chmod +x "$d/.venv/bin/lefthook"
+H="$d/.git/hooks/pre-commit"
+shim() { printf '#!/bin/sh\nif true; then\n  :\nelse\n  echo "%s: lefthook not found, hook refused; run: bash scripts/hook-shim.sh install" >&2\n  exit 1\nfi\n' "$1" > "$H"; chmod +x "$H"; }
+for mode in install check; do
+  shim templatecentral
+  OUT=$(cd "$d" && bash scripts/hook-shim.sh "$mode" 2>&1); EC=$?
+  check 0 "$EC" "probe i: $mode accepts an old shim ($OUT)"
+  check 1 "$(grep -c '^  echo "protostar: lefthook not found, hook refused; run:' "$H")" "probe i: $mode rewrites the old shim"
+  check 0 "$(grep -c templatecentral "$H")" "probe i: $mode leaves no old line"
+  check 1 "$([ -x "$H" ] && echo 1 || echo 0)" "probe i: $mode keeps the hook executable"
+done
+for own in $'#!/bin/sh\necho mine\n' $'#!/bin/sh\n# templatecentral: lefthook not found, hook refused\necho mine\n' $'#!/bin/sh\nif true; then :; else\n  echo "templatecentral: lefthook not found, hook refused; my own words" >&2\n  exit 1\nfi\n'; do
+  for mode in install check; do
+    printf '%s' "$own" > "$H"; chmod +x "$H"; before=$(sum "$H")
+    OUT=$(cd "$d" && bash scripts/hook-shim.sh "$mode" 2>&1); EC=$?
+    check 1 "$EC" "probe i: $mode does not call a user's own hook safe ($OUT)"
+    check "$before" "$(sum "$H")" "probe i: $mode does not touch a user's own hook"
+  done
+done
+
+echo "rename-markers.test: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

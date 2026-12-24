@@ -74,7 +74,7 @@ ln -s .claude .agents
 
 ## Step G. Post-scaffold agent workflow
 
-**AGENTS.md tail — managed block, single source:** the short `## AI Harness` / `## Security` tail (a pointer to `docs/harness.md` and `docs/CONSTITUTION.md`) comes only from this step. After the stack-specific AGENTS.md is written, `TC_PART=tail` writes `<skill-dir>/shared/template-tail/AGENTS-tail.md` between the `<!-- BEGIN:templatecentral-tail … -->` and `<!-- END:templatecentral-tail -->` lines (a migration runs `<skill-dir>/../scaffold/shared/tc-copy.sh`: change only that path). A re-run replaces the block and adds no second copy; repo rules go outside the markers. On malformed markers, or an `## AI Harness` heading with no markers, it stops and writes nothing: wrap the existing generic tail in the two marker lines by hand, then re-run.
+**AGENTS.md tail — managed block, single source:** the short `## AI Harness` / `## Security` tail (a pointer to `docs/harness.md` and `docs/CONSTITUTION.md`) comes only from this step. After the stack-specific AGENTS.md is written, `TC_PART=tail` writes `<skill-dir>/shared/template-tail/AGENTS-tail.md` between the `<!-- BEGIN:protostar-tail … -->` and `<!-- END:protostar-tail -->` lines (an older `templatecentral-tail` pair is replaced) (a migration runs `<skill-dir>/../scaffold/shared/tc-copy.sh`: change only that path). A re-run replaces the block and adds no second copy; repo rules go outside the markers. On malformed markers, or an `## AI Harness` heading with no markers, it stops and writes nothing: wrap the existing generic tail in the two marker lines by hand, then re-run.
 
 ```bash
 TC_STACK=<stack> TC_PART=tail bash "<skill-dir>/shared/tc-copy.sh" "<target>"

@@ -346,7 +346,7 @@ check_doc_version_stamps() {
 }
 
 check_repo_agents_marker_not_semver() {
-  # The repo AGENTS.md line-1 marker (`<!-- templateCentral: plugin@X.Y.Z -->`) is a harness schema
+  # The repo AGENTS.md line-1 marker (`<!-- protostar: plugin@X.Y.Z -->`) is a harness schema
   # floor, not plugin semver — it must equal HARNESS_SCHEMA_VERSION in scripts/lint-skills.sh.
   # Guard: the marker must equal the schema floor. A marker below the floor means a missed bump;
   # a marker above the floor means unintentional drift. The plugin semver is NOT the reference —

@@ -96,6 +96,8 @@ head_has() { gr -Fxq -- "$1" "$wd/head.paths"; }
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # show <ref> <path>: the file text with carriage returns removed.
 show() { git show "$1:./$2" 2> /dev/null | tr -d '\r'; }
+# blob <ref> <path>: the file byte for byte. The baseline is read this way, as gate-baseline.sh validate reads it, so a carriage return cannot pass here and be refused there.
+blob() { git show "$1:./$2" 2> /dev/null; }
 
 # num <ref> <path> <regex with one group>: the first whole number the group captures, or nothing.
 num() { show "$1" "$2" | sed -nE "s/.*$3.*/\\1/p" | gr -E '^[0-9]+$' | sed -n 1p; }
@@ -377,7 +379,7 @@ adoption_baseline_ok() {
   [ "$adopt_state" = yes ] || return 1
   # the helpers that judge the baseline are run from HEAD, so the manifest must vouch for each one (a row with the HEAD blob hash), not only grant on some other row
   vouched "$adopt_out" "$dir" scripts/gate-baseline.sh && vouched "$adopt_out" "$dir" scripts/lib.sh || return 1
-  show HEAD "$b" > "$wd/bl.new"
+  blob HEAD "$b" > "$wd/bl.new"
   baseline_header_ok "$(head -n 1 "$wd/bl.new")" || die "$b: the baseline header is not '# protostar gate baseline v3'; record the baseline again with scripts/gate-baseline.sh"
   bad=$(tail -n +2 "$wd/bl.new" | baseline_rows_bad) || die "$b: cannot check the baseline rows"
   [ -z "$bad" ] || { printf 'gate-ratchet: %s: %s\n' "$b" "${bad%%$'\n'*}" >&2; return 1; }
@@ -395,9 +397,11 @@ while IFS= read -r b; do
     if [ "$b" = "${pre}.claude/gate-baseline.txt" ] && adoption_baseline_ok "$b" "$pre"; then continue; fi
     finding WEAKENED "$b" "a new baseline file (every recorded count is growth)"; continue
   fi
-  show "$mb" "$b" > "$wd/bl.base"; show HEAD "$b" > "$wd/bl.head"
+  blob "$mb" "$b" > "$wd/bl.base"; blob HEAD "$b" > "$wd/bl.head"
   cmp -s "$wd/bl.base" "$wd/bl.head" && continue
   case "$b" in *.claude/gate-baseline.txt) ;; *) finding UNREADABLE "$b" "a baseline file under a case-variant name changed and the exact-name helper cannot judge it (fail closed)"; continue ;; esac
+  # The one repair let through without a growth check: HEAD is the merge-base file with its carriage returns removed, byte for byte, so no row differs. The helper cannot read a base with carriage returns.
+  tr -d '\r' < "$wd/bl.base" | cmp -s - "$wd/bl.head" && continue
   if ! gr -Fxq -- "${pre}scripts/gate-baseline.sh" "$wd/base.paths" || ! gr -Fxq -- "${pre}scripts/lib.sh" "$wd/base.paths"; then
     finding UNREADABLE "$b" "the merge base has no ${pre}scripts/gate-baseline.sh and lib.sh to judge growth with (fail closed)"; continue
   fi

@@ -91,7 +91,7 @@ out=$(run "$T/r1")
 contains "1b the plan replaces the old hook" "REPLACE" "$(printf '%s\n' "$out" | grep 'session-context.sh')"
 absent "1b the old hook is not held as modified" "MODIFIED .claude/hooks/session-context.sh" "$out"
 run "$T/r1" --apply >/dev/null
-check "1b apply leaves no sidecar" no "$(exists "$T/r1/.claude/hooks/session-context.sh.templatecentral-new")"
+check "1b apply leaves no sidecar" no "$(exists "$T/r1/.claude/hooks/session-context.sh.protostar-new")"
 check "1b the hook is the current template" "$(sha "$ROOT/skills/scaffold/shared/template/.claude/hooks/session-context.sh")" "$(sha "$T/r1/.claude/hooks/session-context.sh")"
 
 echo "== 2 retired hooks of older releases are removed with their record, and 3 their base copy goes too"

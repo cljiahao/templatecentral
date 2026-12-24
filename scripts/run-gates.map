@@ -307,6 +307,7 @@ scripts/seeded-change-size.test.sh	bash scripts/seeded-change-size.test.sh
 skills/scaffold/shared/template/scripts/check-change-size.sh	bash scripts/seeded-change-size.test.sh
 scripts/seeded-tmp-files.test.sh	bash scripts/seeded-tmp-files.test.sh
 scripts/rename-keys.test.sh	bash scripts/rename-keys.test.sh
+scripts/rename-markers.test.sh	bash scripts/rename-markers.test.sh
 scripts/adoption-bootstrap.test.sh	bash scripts/adoption-bootstrap.test.sh
 skills/scaffold/shared/template/scripts/check-change-size.sh	bash scripts/adoption-bootstrap.test.sh
 scripts/verify-harness-base.test.sh	bash scripts/verify-harness-base.test.sh

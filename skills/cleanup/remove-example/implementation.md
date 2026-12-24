@@ -6,7 +6,7 @@
 
 Remove the example/demo code from a templateCentral-scaffolded project.
 
-Needs the `<!-- templateCentral:` marker on line 1 of `AGENTS.md` (it names the stack; a marker lower in the file is ignored); without it, run `templatecentral:migrate` first and stop if still absent. When the script prints "No example code found — nothing to remove", stop and tell the user.
+Needs the `<!-- protostar:` (older: `<!-- templateCentral:`) marker on line 1 of `AGENTS.md` (it names the stack; a marker lower in the file is ignored); without it, run `templatecentral:migrate` first and stop if still absent. When the script prints "No example code found — nothing to remove", stop and tell the user.
 
 | Stack | Example code |
 |---|---|
