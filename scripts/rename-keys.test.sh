@@ -337,7 +337,7 @@ refresh "$T/new" "$d"; check 1 "$EC" "pipes 2: the first run needs the user"
 check "templatecentral-gates.yml " "$(old_files "$d")" "pipes 2: only the file the pipeline names stays"
 check 8.1.0 "$(stamp "$d")" "pipes 2: the version stays"
 has "azure-pipelines.yml line " "$OUT" "pipes 2: the message names the pipeline file and line"
-has "change that template: line to azure-pipelines/protostar-gates.yml" "$OUT" "pipes 2: the message names the change"
+has "change the file name on that line to protostar-gates.yml and keep the rest of the path" "$OUT" "pipes 2: the message names the change"
 side=$(cd "$d" && ls azure-pipelines.yml.*-new)
 { cat "$d/$side"; printf '# our own note\n'; } > "$d/azure-pipelines.yml"; rm "$d/$side"
 OUT=$(PATH=$RP bash "$T/new/skills/migrate/general/harness-refresh.sh" "$d" --apply --allow-dirty 2>&1); EC=$?
@@ -365,6 +365,21 @@ refresh "$T/new" "$d"; check 1 "$EC" "pipes 4: the run needs the user"
 check "templatecentral-gates.yml " "$(old_files "$d")" "pipes 4: the file the other pipeline names stays"
 has "nightly.yaml line 2" "$OUT" "pipes 4: the other pipeline is named"
 check 8.1.0 "$(stamp "$d")" "pipes 4: the version stays"
+
+# The value need not sit on the template: line.
+for form in plain folded flow; do
+  d="$T/az-next-$form"; az_scaffold "$d" nestjs
+  case "$form" in
+    plain) printf 'steps:\n  - template:\n      %s\n' "$GATES_OLD" > "$d/nightly.yml" ;;
+    folded) printf 'steps:\n  - template: >-\n      %s\n' "$GATES_OLD" > "$d/nightly.yml" ;;
+    flow) printf 'steps:\n  - { template:\n        %s }\n' "$GATES_OLD" > "$d/nightly.yml" ;;
+  esac
+  commit_all_in "$d" nightly
+  refresh "$T/new" "$d"; check 1 "$EC" "pipes 4 $form: a value on the next line needs the user"
+  check "templatecentral-gates.yml " "$(old_files "$d")" "pipes 4 $form: the file stays"
+  has "nightly.yml line 3" "$OUT" "pipes 4 $form: the line is named"
+  check 8.1.0 "$(stamp "$d")" "pipes 4 $form: the version stays"
+done
 
 d="$T/az-mono/app"; az_scaffold "$d" nestjs
 rm -rf "$d/.git"
