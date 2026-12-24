@@ -1208,17 +1208,20 @@ if [ -d "$P/scripts" ] && [ ! -L "$P/.claude" ]; then
   if [ ! -e "$tcf" ] && [ ! -L "$tcf" ] && [ ! -f "$P/scripts/check-test-count.sh" ]; then
     echo "NOTE: .claude/test-count.txt was not created because scripts/check-test-count.sh is missing: refresh the harness scripts first, then run this again."
   elif [ ! -e "$tcf" ] && [ ! -L "$tcf" ]; then
-    # The baseline file must exist for the test-count gate; 1 is the weakest valid value; this run raises it when the suite can run, and after that only a by-hand run of check-test-count.sh does (no hook).
+    # The baseline file must exist for the test-count gate; 1 is the weakest valid value, and the block below raises it.
     if printf '%s\n%s\n' "# Fewest tests the suite may run (check-test-count.sh). Run bash scripts/check-test-count.sh by hand after a full test run to raise it (no hook does); lower it only in the commit that removes a test on purpose." "min_tests 1" >"$tcf"; then
       echo "wrote    .claude/test-count.txt (min_tests 1)"
-      if [ "$V" = py ] || [ -d "$P/node_modules" ]; then
-        if (cd "$P" && bash scripts/check-test-count.sh >/dev/null 2>&1); then
-          # The gate also exits 0 with no tests to count, so only a changed value is a raise.
-          tcl=$(grep '^min_tests' "$tcf")
-          if [ "$tcl" != "min_tests 1" ]; then echo "raised .claude/test-count.txt to the suite's test count: $tcl"; else echo "NOTE: .claude/test-count.txt stays at min_tests 1: run bash scripts/check-test-count.sh once the suite has more tests."; fi
-        else echo "NOTE: the suite did not run, so .claude/test-count.txt stays at min_tests 1: run bash scripts/check-test-count.sh once the tests pass."; fi
-      else echo "NOTE: run pnpm install, then bash scripts/check-test-count.sh to raise .claude/test-count.txt from min_tests 1 to the suite's test count."; fi
     else echo "FAILED   .claude/test-count.txt"; FAILED=1; NWLIST="$NWLIST .claude/test-count.txt"; fi
+  fi
+  # Every --apply retries the raise while the baseline is the weakest value: the suite may not have run on the apply that wrote it. Above 1 only check-test-count.sh by hand raises it.
+  if [ -f "$tcf" ] && [ ! -L "$tcf" ] && [ -f "$P/scripts/check-test-count.sh" ] && [ "$(awk '$1 == "min_tests" { print $2 }' "$tcf")" = 1 ]; then
+    if [ "$V" = py ] || [ -d "$P/node_modules" ]; then
+      if (cd "$P" && bash scripts/check-test-count.sh >/dev/null 2>&1); then
+        # The gate also exits 0 with no tests to count, so only a changed value is a raise.
+        tcl=$(grep '^min_tests' "$tcf")
+        if [ "$tcl" != "min_tests 1" ]; then echo "raised .claude/test-count.txt to the suite's test count: $tcl"; else echo "NOTE: .claude/test-count.txt stays at min_tests 1: run bash scripts/check-test-count.sh once the suite has more tests."; fi
+      else echo "NOTE: the suite did not run, so .claude/test-count.txt stays at min_tests 1: run bash scripts/check-test-count.sh once the tests pass."; fi
+    else echo "NOTE: run pnpm install, then bash scripts/check-test-count.sh to raise .claude/test-count.txt from min_tests 1 to the suite's test count."; fi
   fi
   if [ -f "$P/scripts/set-coverage-floor.sh" ]; then
     (cd "$P" && bash scripts/set-coverage-floor.sh --check >/dev/null 2>&1); cfrc=$?
