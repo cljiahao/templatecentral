@@ -35,8 +35,11 @@ check() { # check <want> <got> <description>
 sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1"; else sha256sum -- "$1"; fi | cut -d' ' -f1; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/agents-trim.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
-BM='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
-EM='<!-- END:templatecentral-tail -->'
+BM='<!-- BEGIN:protostar-tail (managed by protostar Step G; edits inside are overwritten; put repo rules outside) -->'
+EM='<!-- END:protostar-tail -->'
+# The pair an older release wrote, for the old-format fixtures.
+OBM='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
+OEM='<!-- END:templatecentral-tail -->'
 
 # seed <dir> <stack>: the scaffold parts that give AGENTS.md, a manifest and a base snapshot (no git, no install).
 seed() {
@@ -68,7 +71,7 @@ oldformat() {
     /^## Project-Specific Notes/ { while ((getline l < sk) > 0) print l; print ""; }
     $0 == bm { exit }
     { print }' "$d/AGENTS.md" > "$d/AGENTS.new"
-  { printf 'Team rule: keep migrations reversible.\n\n%s\n' "$BM"; cat "$FIX/old-tail.md"; printf '%s\n' "$EM"; } >> "$d/AGENTS.new"
+  { printf 'Team rule: keep migrations reversible.\n\n%s\n' "$OBM"; cat "$FIX/old-tail.md"; printf '%s\n' "$OEM"; } >> "$d/AGENTS.new"
   mv "$d/AGENTS.new" "$d/AGENTS.md"
   rerecord "$d"
 }
@@ -87,7 +90,7 @@ echo "== prettier tail (prettier: ${PRET:-none, blank-line rules only})"
 pcheck() {
   [[ -n "$PRET" ]] || return 0
   local blk="$T/tail-block.md" out
-  tr -d '\r' < "$1" | sed -n '/^<!-- BEGIN:templatecentral-tail/,/^<!-- END:templatecentral-tail/p' > "$blk"
+  tr -d '\r' < "$1" | sed -n '/^<!-- BEGIN:protostar-tail/,/^<!-- END:protostar-tail/p' > "$blk"
   # shellcheck disable=SC2086
   out=$($PRET --no-config --no-editorconfig --check "$blk" 2>&1); check 0 "$?" "$2: prettier --check on the tail block ($out)"
 }
@@ -123,11 +126,11 @@ for s in $STACKS; do
   check 0 "$(grep -c 'superpowers\|caveman' "$f/AGENTS.md")" "$s fresh: no superpowers or caveman mention"
   check 1 "$(grep -c '^## AI Harness$' "$f/AGENTS.md")" "$s fresh: AI Harness pointer present"
   check 0 "$(grep -c '^## Skills Security\|^## Git Workflow' "$f/AGENTS.md")" "$s fresh: the long tail sections are gone"
-  tail_bytes=$(sed -n "/^<!-- BEGIN:templatecentral-tail/,/^<!-- END:templatecentral-tail/p" "$f/AGENTS.md" | wc -c | tr -d ' ')
+  tail_bytes=$(sed -n "/^<!-- BEGIN:protostar-tail/,/^<!-- END:protostar-tail/p" "$f/AGENTS.md" | wc -c | tr -d ' ')
   check 1 "$((tail_bytes < 1100))" "$s fresh: tail is short ($tail_bytes bytes)"
   total=$(wc -c < "$f/AGENTS.md" | tr -d ' ')
   check 1 "$((total < 3100))" "$s fresh: AGENTS.md is lean ($total bytes)"
-  check 1 "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$f/AGENTS.md" | grep -c 'docs/harness.md')" "$s fresh: tail points to docs/harness.md"
+  check 1 "$(sed -n '/^<!-- BEGIN:protostar-tail/,$p' "$f/AGENTS.md" | grep -c 'docs/harness.md')" "$s fresh: tail points to docs/harness.md"
 
   # old-format project
   o="$T/$s-old"; seed "$o" "$s" || continue; oldformat "$o" "$s"
@@ -143,7 +146,7 @@ for s in $STACKS; do
   check 1 "$(grep -c '^## Rules' "$o/AGENTS.md")" "$s old: Rules kept"
   check 1 "$(grep -c '^## Commands' "$o/AGENTS.md")" "$s old: Commands kept"
   check 1 "$(grep -c "^$BM\$" "$o/AGENTS.md")" "$s old: one marker block"
-  check "$(tail -n +1 "$f/AGENTS.md" | sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' | shasum | cut -d' ' -f1)" "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$o/AGENTS.md" | shasum | cut -d' ' -f1)" "$s old: tail equals a fresh scaffold's tail"
+  check "$(tail -n +1 "$f/AGENTS.md" | sed -n '/^<!-- BEGIN:protostar-tail/,$p' | shasum | cut -d' ' -f1)" "$(sed -n '/^<!-- BEGIN:protostar-tail/,$p' "$o/AGENTS.md" | shasum | cut -d' ' -f1)" "$s old: tail equals a fresh scaffold's tail"
   rec=$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$o/.claude/harness.json")
   check "$(sha "$o/AGENTS.md")" "$rec" "$s old: harness.json records the file as it is"
   check "$(sha "$o/AGENTS.md")" "$(sha "$o/.claude/.harness-base/AGENTS.md")" "$s old: base snapshot matches"
@@ -190,7 +193,7 @@ for s in $STACKS; do
   check 1 "$(grep -c "^$BM\$" "$n/AGENTS.md")" "$s nomark: one BEGIN marker"
   check 1 "$(grep -c "^$EM\$" "$n/AGENTS.md")" "$s nomark: one END marker"
   check 1 "$(grep -c 'Team rule: keep migrations reversible' "$n/AGENTS.md")" "$s nomark: project note kept"
-  check "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$f/AGENTS.md" | shasum | cut -d' ' -f1)" "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$n/AGENTS.md" | shasum | cut -d' ' -f1)" "$s nomark: tail equals a fresh scaffold's tail"
+  check "$(sed -n '/^<!-- BEGIN:protostar-tail/,$p' "$f/AGENTS.md" | shasum | cut -d' ' -f1)" "$(sed -n '/^<!-- BEGIN:protostar-tail/,$p' "$n/AGENTS.md" | shasum | cut -d' ' -f1)" "$s nomark: tail equals a fresh scaffold's tail"
   check 1 "$(( $(wc -c < "$n/AGENTS.md") <= 6144 ))" "$s nomark: lean size"
   check "$(sha "$n/AGENTS.md")" "$(sed -n 's/^ *"AGENTS.md": { "origin_hash": "\([0-9a-f]*\)".*/\1/p' "$n/.claude/harness.json")" "$s nomark: record matches"
   nb=$(sha "$n/AGENTS.md"); bash "$TRIM" "$n" > /dev/null 2>&1; check "$nb" "$(sha "$n/AGENTS.md")" "$s nomark: a second trim changes nothing"
@@ -220,8 +223,8 @@ for s in $STACKS; do
   awk -v bm="$BM" '$0 == bm { exit } { print }' "$x/AGENTS.md" > "$x/AGENTS.new" && mv "$x/AGENTS.new" "$x/AGENTS.md"
   printf '## AI Harness\n\nWe run our own hooks from tools/hooks: see the wiki.\nWe also gate merges by hand.\n' >> "$x/AGENTS.md"; rerecord "$x"
   xb=$(sha "$x/AGENTS.md"); out=$(bash "$TRIM" "$x" 2>&1)
-  check 1 "$(grep -c '^NOTE .*no templatecentral-tail markers' <<< "$out")" "$s arbitrary: NOTE printed"
-  check 0 "$(grep -c 'BEGIN:templatecentral-tail' "$x/AGENTS.md")" "$s arbitrary: no marker added"
+  check 1 "$(grep -c '^NOTE .*no protostar-tail markers' <<< "$out")" "$s arbitrary: NOTE printed"
+  check 0 "$(grep -c 'BEGIN:protostar-tail' "$x/AGENTS.md")" "$s arbitrary: no marker added"
   check "$xb" "$(sha "$x/AGENTS.md")" "$s arbitrary: AGENTS.md is byte-identical"
   hl=$(grep -n '^## AI Harness' "$x/AGENTS.md" | head -1 | cut -d: -f1)
   check 1 "$(grep -c "lines $hl-" <<< "$out")" "$s arbitrary: NOTE names the heading line"
@@ -247,8 +250,8 @@ for s in $STACKS; do
   f="$T/$s-pfresh"; seed "$f" "$s" || continue
   rules "$f/AGENTS.md" "$s scaffold"; pcheck "$f/AGENTS.md" "$s scaffold"
   check 0 "$(grep -c 'type-check (`' "$f/AGENTS.md" | awk '{print ($1 == 1) ? 0 : 1}')" "$s scaffold: tail names the Stop-gate type-check"
-  check 0 "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$f/AGENTS.md" | grep -c 'type-check (.*) after each edit')" "$s scaffold: tail no longer says hooks type-check after each edit"
-  check 1 "$(sed -n '/^<!-- BEGIN:templatecentral-tail/,$p' "$f/AGENTS.md" | grep -c 'Stop-gate runs the type-check')" "$s scaffold: tail says the Stop-gate runs the type-check"
+  check 0 "$(sed -n '/^<!-- BEGIN:protostar-tail/,$p' "$f/AGENTS.md" | grep -c 'type-check (.*) after each edit')" "$s scaffold: tail no longer says hooks type-check after each edit"
+  check 1 "$(sed -n '/^<!-- BEGIN:protostar-tail/,$p' "$f/AGENTS.md" | grep -c 'Stop-gate runs the type-check')" "$s scaffold: tail says the Stop-gate runs the type-check"
   # a re-run of the tail part leaves the file as it is
   b=$(sha "$f/AGENTS.md"); TC_STACK=$s TC_PART=tail TC_CI="" bash "$COPY" "$f" > /dev/null 2>&1; check "$b" "$(sha "$f/AGENTS.md")" "$s scaffold: a second tail part changes nothing"
 
@@ -382,7 +385,7 @@ for mk in 6.1.0 8.0.0; do
   m2="$T/minor-marker-$mk"; seed "$m2" "$s" || true
   sed -i.bak "1s/@[0-9.]*/@$mk/" "$m2/AGENTS.md" && rm -f "$m2/AGENTS.md.bak"; rerecord "$m2"
   out=$(bash "$TRIM" "$m2" 2>&1)
-  check "<!-- templateCentral: $s@$mk -->" "$(head -n 1 "$m2/AGENTS.md")" "marker $mk: a newer marker is never lowered ($out)"
+  check "<!-- protostar: $s@$mk -->" "$(head -n 1 "$m2/AGENTS.md")" "marker $mk: a newer marker is never lowered ($out)"
   check 0 "$(grep -c '^updated  AGENTS.md line 1' <<< "$out")" "marker $mk: no update reported"
 done
 
@@ -566,7 +569,7 @@ while IFS='|' read -r name stack skills keep; do
   mk=$(head -n 1 "$r/AGENTS.md")
   out=$(bash "$TRIM" "$r" 2>&1); ec=$?
   check 0 "$ec" "real $name: exit 0 ($out)"
-  check 0 "$(grep -c 'run this to wrap\|^NOTE .*no templatecentral-tail markers\|^FAIL' <<< "$out")" "real $name: no hand step, no FAIL"
+  check 0 "$(grep -c 'run this to wrap\|^NOTE .*no protostar-tail markers\|^FAIL' <<< "$out")" "real $name: no hand step, no FAIL"
   check 1 "$(grep -c '^wrapped ' <<< "$out")" "real $name: tail wrapped by the script"
   check 1 "$(grep -c "^$BM\$" "$r/AGENTS.md")" "real $name: one BEGIN marker"
   check "$skills" "$(grep -c '^## Skills$' "$r/AGENTS.md" | awk '{print ($1 == 0) ? 1 : 0}')" "real $name: Skills section removed only when it is templateCentral's text"
@@ -596,7 +599,7 @@ while IFS='|' read -r name stack skills keep; do
   cp "$FIX/real/$name.md" "$r/AGENTS.md"
   sed -i.bak "1s/@[0-9.]*/@6.1.0/" "$r/AGENTS.md" && rm -f "$r/AGENTS.md.bak"; rerecord "$r"
   out=$(bash "$TRIM" "$r" 2>&1)
-  check "<!-- templateCentral: $stack@6.1.0 -->" "$(head -n 1 "$r/AGENTS.md")" "real $name: a marker above the floor is not lowered ($out)"
+  check "<!-- protostar: $stack@6.1.0 -->" "$(head -n 1 "$r/AGENTS.md")" "real $name: a marker above the floor is not lowered ($out)"
   check 0 "$(grep -c '^updated  AGENTS.md line 1' <<< "$out")" "real $name: no marker update reported above the floor"
 done <<< "$REAL"
 

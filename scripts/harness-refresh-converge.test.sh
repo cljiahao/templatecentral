@@ -73,14 +73,14 @@ commit "$T/h1" refreshed; th=$(treehash "$T/h1")
 out=$(run "$T/h1" --apply); rc=$?
 check "H1 second run exits 0" 0 "$rc"
 check "H1 second run changes no byte" "$th" "$(treehash "$T/h1")"
-absent "H1 second run writes no sidecar" "templatecentral-new" "$out"
+absent "H1 second run writes no sidecar" "protostar-new" "$out"
 
 echo "== H2 a file you edited gets a sidecar; settled by you, the next run is done"
 seed "$T/h2" || exit 1
 old_constitution "$T/h2"; printf 'Our own rule: every change has a ticket.\n' >>"$T/h2/docs/CONSTITUTION.md"; set_old_version "$T/h2"; commit "$T/h2" edited
 out=$(run "$T/h2" --apply); rc=$?
 check "H2 first run exits 1" 1 "$rc"
-check "H2 sidecar written" yes "$([ -f "$T/h2/docs/CONSTITUTION.md.templatecentral-new" ] && echo yes || echo no)"
+check "H2 sidecar written" yes "$([ -f "$T/h2/docs/CONSTITUTION.md.protostar-new" ] && echo yes || echo no)"
 contains "H2 first run: state partial" "state: partial" "$out"
 check "H2 version not stamped" 0.0.9 "$(recorded "$T/h2")"
 check "H2 your edit is untouched" 1 "$(grep -c 'every change has a ticket' "$T/h2/docs/CONSTITUTION.md")"
@@ -89,14 +89,14 @@ out=$(run "$T/h2" --apply); rc=$?
 check "H2 a rerun with the sidecar still pending exits 1" 1 "$rc"
 contains "H2 the pending sidecar is named, not rewritten" "pending" "$out"
 # deleting the sidecar without touching the file is not a review: the notice stays
-cp -R "$T/h2" "$T/h2x"; rm -f "$T/h2x/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h2x" "deleted unreviewed"
+cp -R "$T/h2" "$T/h2x"; rm -f "$T/h2x/docs/CONSTITUTION.md.protostar-new"; commit "$T/h2x" "deleted unreviewed"
 out=$(run "$T/h2x" --apply); rc=$?
 check "H2 sidecar deleted unreviewed: exits 1 (notice shown)" 1 "$rc"
-contains "H2 sidecar deleted unreviewed: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
+contains "H2 sidecar deleted unreviewed: sidecar written again" "wrote    docs/CONSTITUTION.md.protostar-new" "$out"
 # a merge made while the sidecar is still pending, then a rerun, then the delete: still a review
 printf 'Merged line.\n' >>"$T/h2/docs/CONSTITUTION.md"; commit "$T/h2" merged-pending
 out=$(run "$T/h2" --apply); contains "H2 merged while pending: still pending" "pending" "$out"
-rm -f "$T/h2/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h2" settled
+rm -f "$T/h2/docs/CONSTITUTION.md.protostar-new"; commit "$T/h2" settled
 out=$(run "$T/h2" --apply); rc=$?
 check "H2 after you settle it: exits 0" 0 "$rc"
 contains "H2 after you settle it: state current" "state: current" "$out"
@@ -110,7 +110,7 @@ check "H2 the run after that changes no byte" "$th" "$(treehash "$T/h2")"
 printf '\nA line the next release adds.\n' >>"$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
 out=$(run "$T/h2" --apply); rc=$?
 check "H2 a newer template re-opens the settled file" 1 "$rc"
-contains "H2 a newer template: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
+contains "H2 a newer template: sidecar written again" "wrote    docs/CONSTITUTION.md.protostar-new" "$out"
 cp "$ROOT/skills/scaffold/shared/template-late/docs/CONSTITUTION.md" "$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
 
 echo "== H3 settings.json with the project's own allow entries merges and converges"
@@ -123,7 +123,7 @@ PY
 commit "$T/h3" own-allow
 out=$(run "$T/h3" --apply); rc=$?
 check "H3 first run exits 1" 1 "$rc"
-check "H3 settings sidecar written" yes "$([ -f "$T/h3/.claude/settings.json.templatecentral-new" ] && echo yes || echo no)"
+check "H3 settings sidecar written" yes "$([ -f "$T/h3/.claude/settings.json.protostar-new" ] && echo yes || echo no)"
 PATH="$RUNPATH" bash "$GEN/harness-merge.sh" "$T/h3" .claude/settings.json >/dev/null 2>&1; check "H3 harness-merge merges it" 0 $?
 check "H3 your allow entry is kept" 1 "$(grep -c 'Bash(make test)' "$T/h3/.claude/settings.json")"
 commit "$T/h3" merged
@@ -180,7 +180,7 @@ check "H5 --keep with the sidecar still there is refused" 1 "$([ "$rc" -ne 0 ] &
 check "H5 --keep refusal writes no row" no "$(grep -q 'keep' "$T/h5/.claude/harness-reviewed.txt" 2>/dev/null && echo yes || echo no)"
 out=$(run "$T/h5" --keep docs/CONSTITUTION.md.nope); rc=$?
 check "H5 --keep of a file that is not MODIFIED is refused" 1 "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
-rm -f "$T/h5/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h5" deleted
+rm -f "$T/h5/docs/CONSTITUTION.md.protostar-new"; commit "$T/h5" deleted
 out=$(run "$T/h5" --keep docs/CONSTITUTION.md); rc=$?
 check "H5 --keep exits 0" 0 "$rc"
 absent "H5 --keep: no unbound variable from the exit trap" "unbound variable" "$out"
@@ -190,7 +190,7 @@ commit "$T/h5" keep
 out=$(run "$T/h5" --apply); rc=$?
 check "H5 keep row hides the notice: exits 0" 0 "$rc"
 contains "H5 keep row: state current" "state: current" "$out"
-absent "H5 keep row: no sidecar written" "templatecentral-new" "$out"
+absent "H5 keep row: no sidecar written" "protostar-new" "$out"
 check "H5 your file is untouched" 1 "$(grep -c 'every change has a ticket' "$T/h5/docs/CONSTITUTION.md")"
 commit "$T/h5" kept; th=$(treehash "$T/h5")
 out=$(run "$T/h5" --apply); check "H5 next run changes no byte" "$th" "$(treehash "$T/h5")"
@@ -200,8 +200,8 @@ for bad in keepp KEEP "keep	x" "abc123"; do
   printf '%s\n' "$good" | awk -F '\t' -v b="$bad" 'BEGIN { OFS = "\t" } { $3 = b; print }' >"$rv"; commit "$T/h5" malformed
   out=$(run "$T/h5" --apply); rc=$?
   check "H5 malformed keep row [$bad] is not settled" 1 "$rc"
-  contains "H5 malformed keep row [$bad]: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
-  rm -f "$T/h5/docs/CONSTITUTION.md.templatecentral-new"; commit "$T/h5" reset
+  contains "H5 malformed keep row [$bad]: sidecar written again" "wrote    docs/CONSTITUTION.md.protostar-new" "$out"
+  rm -f "$T/h5/docs/CONSTITUTION.md.protostar-new"; commit "$T/h5" reset
 done
 printf '%s\n' "$good" >"$rv"; commit "$T/h5" restored
 out=$(run "$T/h5" --apply); check "H5 restored keep row settles again" 0 "$?"
@@ -210,7 +210,7 @@ commit "$T/h5" "done"
 printf '\nA line the next release adds.\n' >>"$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
 out=$(run "$T/h5" --apply); rc=$?
 check "H5 a newer template reopens a kept file" 1 "$rc"
-contains "H5 a newer template: sidecar written again" "wrote    docs/CONSTITUTION.md.templatecentral-new" "$out"
+contains "H5 a newer template: sidecar written again" "wrote    docs/CONSTITUTION.md.protostar-new" "$out"
 cp "$ROOT/skills/scaffold/shared/template-late/docs/CONSTITUTION.md" "$GEN/../../scaffold/shared/template-late/docs/CONSTITUTION.md"
 
 echo "== H6 a refresh run twice in a row with no change of yours is a no-op; the documented keep path converges"
@@ -224,7 +224,7 @@ out=$(run "$T/h6" --apply); rc=$?
 check "H6 first run exits 1 (project files wait)" 1 "$rc"
 contains "H6 first run: the exemptions are recorded" "Release-age exemption" "$out"
 absent "H6 the file the refresh wrote is not a project edit" "waits for merge  .claude/release-age-exclude.txt" "$out"
-absent "H6 no sidecar for the release-age allow-list" "release-age-exclude.txt.templatecentral-new" "$out"
+absent "H6 no sidecar for the release-age allow-list" "release-age-exclude.txt.protostar-new" "$out"
 check "H6 the recorded entries are in the allow-list" 2 "$(grep -cE '^(some-pkg|@scope/other@1.2.3)$' "$T/h6/.claude/release-age-exclude.txt")"
 commit "$T/h6" first-apply; th=$(treehash "$T/h6")
 out=$(run "$T/h6" --apply); rc=$?
@@ -234,7 +234,7 @@ absent "H6 the second run writes nothing new" "wrote    " "$out"
 # the documented path: for each file you keep, delete its sidecar, then --keep <path>
 waiting=$(printf '%s\n' "$out" | sed -n 's/^  waits for merge  //p')
 check "H6 the open files are named" yes "$([ -n "$waiting" ] && echo yes || echo no)"
-for f in $waiting; do rm -f "$T/h6/$f.templatecentral-new"; done
+for f in $waiting; do rm -f "$T/h6/$f.protostar-new"; done
 commit "$T/h6" "sidecars deleted"
 for f in $waiting; do out=$(run "$T/h6" --keep "$f"); check "H6 --keep $f exits 0" 0 "$?"; done
 commit "$T/h6" kept

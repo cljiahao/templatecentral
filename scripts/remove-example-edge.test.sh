@@ -795,18 +795,18 @@ g_marker() {
   D=$J/second; sd nextjs "$D"
   { echo '# Project'; cat "$D/AGENTS.md"; } >"$D/AGENTS.new"; mv "$D/AGENTS.new" "$D/AGENTS.md"
   o=$(xr "$D")
-  contains "a marker on line 2: refused" "no templateCentral marker" "$o"
-  if mutant "$J" $'IFS= read -r line <"$AGENTS" || [ -n "$line" ] || line=' "line=\$(grep -m1 '^<!-- templateCentral: ' \"\$AGENTS\")"; then
-    absent "mutant that searches below line 1 accepts the marker on line 2" "no templateCentral marker" "$(mx "$D")"
+  contains "a marker on line 2: refused" "no protostar (or older templateCentral) marker" "$o"
+  if mutant "$J" $'IFS= read -r line <"$AGENTS" || [ -n "$line" ] || line=' "line=\$(grep -m1 '^<!-- protostar: ' \"\$AGENTS\")"; then
+    absent "mutant that searches below line 1 accepts the marker on line 2" "no protostar (or older templateCentral) marker" "$(mx "$D")"
   fi
   D=$J/prose; sd nextjs "$D"
-  { echo 'see <!-- templateCentral: nextjs@6.0.0 --> for the stack'; cat "$D/AGENTS.md"; } >"$D/AGENTS.new"; mv "$D/AGENTS.new" "$D/AGENTS.md"
-  contains "a marker quoted in prose on line 1: refused" "no templateCentral marker" "$(xr "$D")"
+  { echo 'see <!-- protostar: nextjs@6.0.0 --> for the stack'; cat "$D/AGENTS.md"; } >"$D/AGENTS.new"; mv "$D/AGENTS.new" "$D/AGENTS.md"
+  contains "a marker quoted in prose on line 1: refused" "no protostar (or older templateCentral) marker" "$(xr "$D")"
   D=$J/evil; sd nextjs "$D"
-  { echo '<!-- templateCentral: ../x@1 -->'; sed '1d' "$D/AGENTS.md"; } >"$D/AGENTS.new"; mv "$D/AGENTS.new" "$D/AGENTS.md"
+  { echo '<!-- protostar: ../x@1 -->'; sed '1d' "$D/AGENTS.md"; } >"$D/AGENTS.new"; mv "$D/AGENTS.new" "$D/AGENTS.md"
   o=$(xr "$D")
   contains "a marker stack of ../x: refused" "naming a stack" "$o"
-  if mutant "$J" $'case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no templateCentral marker naming a stack on line 1: run templatecentral:migrate first" ;; esac' ':'; then
+  if mutant "$J" $'case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no protostar (or older templateCentral) marker naming a stack on line 1: run templatecentral:migrate first" ;; esac' ':'; then
     absent "mutant without the stack allow-list lets ../x through" "naming a stack" "$(mx "$D")"
   fi
   o=$(xr /)

@@ -2,7 +2,7 @@
 # remove-example.sh: remove the example code of a templateCentral project, driven by a per-stack manifest.
 # Usage: remove-example.sh <project-dir> [--apply] [--force <path>]...
 # Dry run by default: prints what it would delete and edit, writes nothing. --apply does it.
-# The stack comes from the "<!-- templateCentral: <stack>@<version> -->" marker in <project-dir>/AGENTS.md. The manifest
+# The stack comes from the "<!-- protostar: <stack>@<version> -->" marker (or the older "<!-- templateCentral: ..." one) in <project-dir>/AGENTS.md. The manifest
 # <stack>.manifest beside this script lists tab-separated rows (# starts a comment):
 #   delete   <path>                                            a file or a directory
 #   rmline   <file> <line> <blank>                             remove the one line that equals <line>
@@ -58,7 +58,7 @@
 #   it, compare each file first); SIGKILL or a power loss in the middle of the apply (no rollback runs: stray .remove-example.*
 #   temp files, a half-removed example, and a file sitting under a .remove-example.held.* name stay, and the copies in the temp
 #   directory are the originals); an edited file loses its owner, ACLs, extended attributes and hard links, because the rename
-#   replaces the inode (the mode is kept); a "<!-- templateCentral: " line below line 1 is ignored on purpose.
+#   replaces the inode (the mode is kept); a marker line below line 1 is ignored on purpose.
 # Not probed: the check that the temp copy of an original could be written (a full disk); a rename that fails after the file
 #   guard (needs a race inside one mv call); owner and ACL loss (needs root and a second user); that awk reads the edit snapshot
 #   and not the live file (the compare at the apply catches the same change); a held name that already exists (it holds the
@@ -111,13 +111,13 @@ STACK=
 MARK_VER=
 IFS= read -r line <"$AGENTS" || [ -n "$line" ] || line=
 case "$line" in
-  '<!-- templateCentral: '*'@'*' -->')
-    STACK=${line#'<!-- templateCentral: '}
+  '<!-- protostar: '*'@'*' -->' | '<!-- templateCentral: '*'@'*' -->')
+    STACK=${line#'<!-- '*': '}
     STACK=${STACK%%@*}
     MARK_VER=${line#*@}
     MARK_VER=${MARK_VER%' -->'} ;;
 esac
-case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no templateCentral marker naming a stack on line 1: run templatecentral:migrate first" ;; esac
+case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no protostar (or older templateCentral) marker naming a stack on line 1: run templatecentral:migrate first" ;; esac
 
 MANIFEST=$SH/$STACK.manifest
 TPL=$SH/../../scaffold/$STACK/template

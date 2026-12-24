@@ -192,6 +192,8 @@ jobs:
         run: bash scripts/pristine-history.test.sh
       - name: Renamed project keys tests
         run: bash scripts/rename-keys.test.sh
+      - name: Renamed marker tests
+        run: bash scripts/rename-markers.test.sh
 
   harness-refresh-toolchain-tests:
     name: Harness refresh toolchain tests

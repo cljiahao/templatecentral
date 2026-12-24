@@ -1,4 +1,4 @@
-<!-- templateCentral: plugin@6.0.0 -->
+<!-- protostar: plugin@6.0.0 -->
 # AGENTS.md — templateCentral
 
 templateCentral is a Claude Code plugin — a skill library for scaffolding production-ready apps. It is not an application itself.

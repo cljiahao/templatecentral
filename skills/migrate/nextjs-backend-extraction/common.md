@@ -21,7 +21,7 @@ Run each check in order from the Next.js project root.
 
 **1a. Verify templateCentral marker**
 
-Read `AGENTS.md`. If `<!-- templateCentral: nextjs@` is not on line 1, exit:
+Read `AGENTS.md`. If neither `<!-- protostar: nextjs@` nor the older `<!-- templateCentral: nextjs@` is on line 1, exit:
 > "This skill requires a Next.js project scaffolded with templatecentral:scaffold. No changes made."
 
 **1b. Read project name**

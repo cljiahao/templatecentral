@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Harness merge: the safe "take the template" for one <path>.templatecentral-new file that harness-refresh.sh --apply wrote beside an edited file.
+# Harness merge: the safe "take the template" for one <path>.protostar-new (or older <path>.templatecentral-new) file that harness-refresh.sh --apply wrote beside an edited file.
 # Usage: harness-merge.sh <project-dir> <path>      (<path> is one of the three below, relative to the project)
 # Copying the new version over the project's file (mv, cp) loses the project's own content. This script is the only supported way to take it, and it handles three files:
 #   .claude/settings.json    merged: every seeded deny rule, ask rule and hook is always present (a project variant of a seeded hook is replaced by the template's and named);
@@ -17,7 +17,7 @@
 # the manifest row gets the new hash (and the .claude/.harness-base copy follows; a merged settings.json or verify-harness.sh refreshes its base copy too), so the file stays a seeded file: the comment-shape and test-budget skips and verify-harness.sh read it as seeded again.
 # A path the template seeds (a file in a scaffold template tree, under scripts/, .lefthook/ or .claude/) but .claude/harness.json does not record (a project adopted or seeded before the manifest) is handled the same way for every such file: byte-identical to the template, or a shipped release body, it is taken and recorded;
 # one that holds project edits is refused with the exact diff and take commands, and `harness-merge.sh <project> <path> --take-seeded` replaces it with the template (the edits are gone) and adds the manifest row. The flag is never implied.
-# A file that differs from the recorded copy holds the project's edits and is refused: merge it by hand. A template with a __TC_ placeholder is refused too (the refresh fills those). A refusal writes nothing and removes nothing (the .templatecentral-new file stays). A merge writes through a temp file and one rename, then removes the .templatecentral-new file.
+# A file that differs from the recorded copy holds the project's edits and is refused: merge it by hand. A template with a __TC_ placeholder is refused too (the refresh fills those). A refusal writes nothing and removes nothing (the new-version file stays). A merge writes through a temp file and one rename, then removes the new-version file.
 # The kept top-level settings keys can act: "env" sets environment variables for the tools Claude Code starts, and "statusLine" names a command Claude Code runs. They stay on the closed list
 # because they are the project's own settings, not a guard; the merge copies them as the project wrote them, so review them in the diff.
 # A broad project allow rule (Bash(*), a bare Read) covers a seeded deny rule, so the settings merge refuses until a human removes or narrows it; the merge never edits it.
@@ -26,7 +26,9 @@
 # Exit 0 merged, 1 refused, 2 usage error. Needs bash 3.2+, cmp, awk, mv, and python3 for settings.json. No secret or .env file is read.
 set -u
 
-NEWSUF=.templatecentral-new
+NEWSUF=.protostar-new
+# The name an older release wrote: still read, never written.
+OLDSUF=.templatecentral-new
 die() { echo "harness-merge: $1" >&2; exit 2; }
 refuse() { echo "harness-merge: refused: $1" >&2; echo "harness-merge: nothing was written or removed." >&2; exit 1; }
 
@@ -42,16 +44,22 @@ NL='
 TAKE=0
 case "$REL" in *"$NL"*|/*|..|../*|*/..|*/../*|'') die "bad path: $REL" ;; esac
 [ "$P" != / ] || die "the project directory is the filesystem root"
+# Two new versions for one path: which one is meant is the person's call, so neither is read, overwritten or removed.
+SUF=$NEWSUF
+if [ -e "$P/$REL$OLDSUF" ] || [ -L "$P/$REL$OLDSUF" ]; then
+  if [ -e "$P/$REL$NEWSUF" ] || [ -L "$P/$REL$NEWSUF" ]; then refuse "both $REL$OLDSUF and $REL$NEWSUF wait: compare them, delete the one you do not want, then run this again"; fi
+  SUF=$OLDSUF
+fi
 case "$REL" in
   .claude/settings.json|CHANGELOG.md|.claude/verify-harness.sh) ;;
   .claude/hooks/stop-checks.sh|lefthook.yml)
-    refuse "$REL has no line merge: a merge would keep your lines the template dropped. Run: diff $REL $REL$NEWSUF; then take the template whole with: mv -f $REL$NEWSUF $REL (your own content in $REL is replaced, so first keep it: cp $REL $REL.mine, and after the mv copy your own jobs or steps from $REL.mine into the new file; for stop-checks.sh put project steps in .claude/hooks/local/), then run: bash .claude/regen-harness.sh. Until regen-harness.sh has run, verify-harness.sh can print MISSING for a retired hook: that is the stale record, not a lost file" ;;
+    refuse "$REL has no line merge: a merge would keep your lines the template dropped. Run: diff $REL $REL$SUF; then take the template whole with: mv -f $REL$SUF $REL (your own content in $REL is replaced, so first keep it: cp $REL $REL.mine, and after the mv copy your own jobs or steps from $REL.mine into the new file; for stop-checks.sh put project steps in .claude/hooks/local/), then run: bash .claude/regen-harness.sh. Until regen-harness.sh has run, verify-harness.sh can print MISSING for a retired hook: that is the stale record, not a lost file" ;;
   *)
     # Any other path is taken whole only when it is a seeded file the manifest records and the project never changed it (checked below, once the files are read).
-    case "$REL" in *\"*|*\\*|*"	"*) refuse "$REL has no safe merge here; merge $REL$NEWSUF into it by hand and delete the $NEWSUF file" ;; esac
+    case "$REL" in *\"*|*\\*|*"	"*) refuse "$REL has no safe merge here; merge $REL$SUF into it by hand and delete the $SUF file" ;; esac
     TAKE=1 ;;
 esac
-SC=$REL$NEWSUF
+SC=$REL$SUF
 
 # The changelog refusal comes first, so no unrelated message (a symlink, a missing sidecar) hides the real reason.
 if [ "$REL" = CHANGELOG.md ] && { [ -e "$P/$REL" ] || [ -L "$P/$REL" ]; }; then
