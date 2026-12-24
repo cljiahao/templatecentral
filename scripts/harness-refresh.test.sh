@@ -439,7 +439,7 @@ before=$(treehash "$T/p")
 out=$(run "$T/p"); rc=$?
 check "dry run with a modified file exits 1" 1 $rc
 check "dry run changes nothing (tree hash)" "$before" "$(treehash "$T/p")"
-check "dry run adds no file" 0 "$(find "$T/p" -name '*.templatecentral-new' | wc -l | tr -d ' ')"
+check "dry run adds no file" 0 "$(find "$T/p" -name '*.protostar-new' | wc -l | tr -d ' ')"
 contains "SAME class" "SAME      .claude/hooks/session-context.sh" "$out"
 contains "REPLACE class (aged, proven)" "REPLACE   .claude/hooks/stop-checks.sh  (identical to the file released in 7.0.0)" "$out"
 contains "REPLACE class (aged lefthook)" "REPLACE   lefthook.yml" "$out"
@@ -462,16 +462,16 @@ check "apply with modified files exits 1" 1 $rc
 check "apply never touches a modified file" "$mod_hash" "$(sha "$T/p/.claude/hooks/protect-files.sh")"
 check "apply never touches an unproven file" "$mod2_hash" "$(sha "$T/p/.claude/comment-hygiene-patterns.txt")"
 check "apply never deletes a GONE file" "$gone_hash" "$(sha "$T/p/.claude/hooks/gone-example.sh")"
-check "modified file gets the new version beside it" "$(sha "$(hook_tpl protect-files.sh)")" "$(sha "$T/p/.claude/hooks/protect-files.sh.templatecentral-new")"
+check "modified file gets the new version beside it" "$(sha "$(hook_tpl protect-files.sh)")" "$(sha "$T/p/.claude/hooks/protect-files.sh.protostar-new")"
 check "replaced file equals the template" "$(sha "$(hook_tpl stop-checks.sh)")" "$(sha "$T/p/.claude/hooks/stop-checks.sh")"
 check "added file equals the template" "$(sha "$(hook_tpl post-edit-comment-check.sh)")" "$(sha "$T/p/.claude/hooks/post-edit-comment-check.sh")"
 if [ -x "$T/p/.claude/hooks/post-edit-comment-check.sh" ]; then isx=1; else isx=0; fi
 check "added hook is executable" 1 "$isx"
 if [ -x "$T/p/.claude/hooks/block-no-verify.sh" ]; then isx=1; else isx=0; fi
 check "mode-only fix applied" 1 "$isx"
-if [ -x "$T/p/.claude/hooks/protect-files.sh.templatecentral-new" ]; then isx=1; else isx=0; fi
+if [ -x "$T/p/.claude/hooks/protect-files.sh.protostar-new" ]; then isx=1; else isx=0; fi
 check "sidecar of an executable template file is executable" 1 "$isx"
-if [ -x "$T/p/.claude/comment-hygiene-patterns.txt.templatecentral-new" ]; then isx=1; else isx=0; fi
+if [ -x "$T/p/.claude/comment-hygiene-patterns.txt.protostar-new" ]; then isx=1; else isx=0; fi
 check "control: sidecar of a non-executable template file is not executable" 0 "$isx"
 contains "apply lists the file for the user" "NEEDS YOU: merge each new version" "$out"
 contains "apply runs the live check" "live check:" "$out"
@@ -571,10 +571,10 @@ seed "$T/sc" nestjs
 mv "$T/sc/.claude" "$T/sc-claude" && ln -s "$T/sc-claude" "$T/sc/.claude"
 out=$(run "$T/sc"); check "symlinked .claude: refused with 2" 2 $?
 
-# a file that already has a .templatecentral-new symlink is not written through
+# a file that already has a .protostar-new symlink is not written through
 seed "$T/nl" nestjs
 printf 'edit\n' >>"$T/nl/.claude/hooks/protect-files.sh"
-echo keep >"$T/nl-out.txt"; ln -s "$T/nl-out.txt" "$T/nl/.claude/hooks/protect-files.sh.templatecentral-new"
+echo keep >"$T/nl-out.txt"; ln -s "$T/nl-out.txt" "$T/nl/.claude/hooks/protect-files.sh.protostar-new"
 commit "$T/nl" edit
 run "$T/nl" --apply >/dev/null; check "new-version symlink: target untouched" "keep" "$(cat "$T/nl-out.txt")"
 
@@ -601,32 +601,32 @@ contains "symlinked harness.json: reason" "harness.json is a symlink" "$out"
 check "symlinked harness.json: project tree untouched" "$before" "$(treehash "$T/hj")"
 check "symlinked harness.json: outside file untouched" "$outside_before" "$(sha "$T/hj-out.json")"
 
-# a .templatecentral-new that is a directory fails for that file, leaves no temp file, and ends with the partial summary
+# a .protostar-new that is a directory fails for that file, leaves no temp file, and ends with the partial summary
 seed "$T/sd" nestjs
 printf 'edit\n' >>"$T/sd/.claude/hooks/protect-files.sh"
 age "$T/sd" .claude/hooks/stop-checks.sh
 rm "$T/sd/.claude/hooks/post-edit-comment-check.sh"
-mkdir "$T/sd/.claude/hooks/protect-files.sh.templatecentral-new"
+mkdir "$T/sd/.claude/hooks/protect-files.sh.protostar-new"
 commit "$T/sd" sidecardir
 out=$(run "$T/sd" --apply); check "sidecar is a directory: exits 1" 1 $?
-contains "sidecar is a directory: reported" "FAILED   .claude/hooks/protect-files.sh.templatecentral-new (it exists and is not a regular file)" "$out"
-absent "sidecar is a directory: not claimed written" "wrote    .claude/hooks/protect-files.sh.templatecentral-new" "$out"
+contains "sidecar is a directory: reported" "FAILED   .claude/hooks/protect-files.sh.protostar-new (it exists and is not a regular file)" "$out"
+absent "sidecar is a directory: not claimed written" "wrote    .claude/hooks/protect-files.sh.protostar-new" "$out"
 check "sidecar is a directory: no temp file left" 0 "$(find "$T/sd" -name '.tc-refresh.*' | wc -l | tr -d ' ')"
-check "sidecar is a directory: still empty" 0 "$(find "$T/sd/.claude/hooks/protect-files.sh.templatecentral-new" -mindepth 1 | wc -l | tr -d ' ')"
+check "sidecar is a directory: still empty" 0 "$(find "$T/sd/.claude/hooks/protect-files.sh.protostar-new" -mindepth 1 | wc -l | tr -d ' ')"
 contains "partial summary after FAILED" "PARTIAL: the tree is partly applied. written:" "$out"
 contains "partial summary lists what was written" ".claude/hooks/stop-checks.sh" "$(printf '%s\n' "$out" | grep '^PARTIAL')"
-contains "partial summary lists what was not" "not written: .claude/hooks/protect-files.sh.templatecentral-new" "$out"
+contains "partial summary lists what was not" "not written: .claude/hooks/protect-files.sh.protostar-new" "$out"
 absent "partial run: no commit advice" "then commit the refresh" "$out"
 check "partial run: PARTIAL is the last line" "PARTIAL" "$(printf '%s\n' "$out" | tail -n 1 | cut -c1-7)"
 
-# a .templatecentral-new that already exists is never overwritten; an identical one is a merge still pending
+# a .protostar-new that already exists is never overwritten; an identical one is a merge still pending
 seed "$T/sf" nestjs
 printf 'edit\n' >>"$T/sf/.claude/hooks/protect-files.sh"
-printf 'my merge in progress\n' >"$T/sf/.claude/hooks/protect-files.sh.templatecentral-new"
+printf 'my merge in progress\n' >"$T/sf/.claude/hooks/protect-files.sh.protostar-new"
 commit "$T/sf" sidecarfile
 out=$(run "$T/sf" --apply); check "differing sidecar: exits 1" 1 $?
-check "differing sidecar: kept as it was" "my merge in progress" "$(cat "$T/sf/.claude/hooks/protect-files.sh.templatecentral-new")"
-contains "differing sidecar: reported as kept, not overwritten" "kept     .claude/hooks/protect-files.sh.templatecentral-new (an older or edited sidecar differs from the new version and is not overwritten" "$out"
+check "differing sidecar: kept as it was" "my merge in progress" "$(cat "$T/sf/.claude/hooks/protect-files.sh.protostar-new")"
+contains "differing sidecar: reported as kept, not overwritten" "kept     .claude/hooks/protect-files.sh.protostar-new (an older or edited sidecar differs from the new version and is not overwritten" "$out"
 absent "differing sidecar: not a failure" "FAILED" "$out"
 absent "differing sidecar: no PARTIAL line" "PARTIAL" "$out"
 contains "differing sidecar: exit message says merges are pending" "Exit 1: 1 file(s) wait for a merge; the refresh itself did not fail." "$out"
@@ -634,14 +634,14 @@ seed "$T/sp" nestjs
 printf 'edit\n' >>"$T/sp/.claude/hooks/protect-files.sh"
 commit "$T/sp" edited
 out=$(run "$T/sp" --apply); check "first apply: exits 1" 1 $?
-contains "first apply: sidecar written" "wrote    .claude/hooks/protect-files.sh.templatecentral-new" "$out"
+contains "first apply: sidecar written" "wrote    .claude/hooks/protect-files.sh.protostar-new" "$out"
 commit "$T/sp" sidecar
 out=$(run "$T/sp" --apply); check "second apply with the same sidecar: still exits 1" 1 $?
-contains "second apply: pending, not failed" "pending  .claude/hooks/protect-files.sh.templatecentral-new (already written, identical to the new version" "$out"
+contains "second apply: pending, not failed" "pending  .claude/hooks/protect-files.sh.protostar-new (already written, identical to the new version" "$out"
 absent "second apply: no FAILED" "FAILED" "$out"
 absent "second apply: no PARTIAL" "PARTIAL" "$out"
 contains "second apply: exit message says merges are pending" "Exit 1: 1 file(s) wait for a merge" "$out"
-rm "$T/sp/.claude/hooks/protect-files.sh.templatecentral-new"
+rm "$T/sp/.claude/hooks/protect-files.sh.protostar-new"
 # the hook sources lib-stdin.sh and lib-json.sh from its own folder, so the merged copy needs them to run at all
 cp "$(hook_tpl protect-files.sh)" "$T/sp/.claude/hooks/protect-files.sh"
 cp "$ROOT/skills/scaffold/shared/template/.claude/hooks/lib-stdin.sh" "$T/sp/.claude/hooks/"
@@ -670,7 +670,7 @@ commit "$T/rc" aged
 out=$(PATH="$T/gitbin:$RUNPATH" TC_RACE="$T/rc/.claude/hooks/stop-checks.sh" bash "$SCRIPT" "$T/rc" --apply 2>&1); check "changed since the plan: exits 1" 1 $?
 contains "changed since the plan: reported" "changed  .claude/hooks/stop-checks.sh since the plan; treated as MODIFIED" "$out"
 check "changed since the plan: file not replaced" 1 "$(grep -c '^# race$' "$T/rc/.claude/hooks/stop-checks.sh")"
-check "changed since the plan: new version beside it" "$(sha "$(hook_tpl stop-checks.sh)")" "$(sha "$T/rc/.claude/hooks/stop-checks.sh.templatecentral-new")"
+check "changed since the plan: new version beside it" "$(sha "$(hook_tpl stop-checks.sh)")" "$(sha "$T/rc/.claude/hooks/stop-checks.sh.protostar-new")"
 
 # rehash <dir> <path>: set the record to the file's current hash (a forged record)
 rehash() {
@@ -759,9 +759,9 @@ out=$(run "$T/bk" --apply); check "customised files: apply exits 1" 1 $?
 for f in .claude/settings.json lefthook.yml .claude/ci-gates.sh; do
   check "customised $f is byte-identical after apply" "$(sha "$T/bk-before/$f")" "$(sha "$T/bk/$f")"
 done
-check "customised settings.json: sidecar written" 1 "$(find "$T/bk/.claude" -name 'settings.json.templatecentral-new' | wc -l | tr -d ' ')"
-check "customised lefthook.yml: sidecar equals the template" "$(resolved_sha "$ROOT/skills/scaffold/shared/template-ts/lefthook.yml")" "$(sha "$T/bk/lefthook.yml.templatecentral-new")"
-check "customised ci-gates.sh: sidecar equals the template" "$(sha "$ROOT/skills/scaffold/shared/template/.claude/ci-gates.sh")" "$(sha "$T/bk/.claude/ci-gates.sh.templatecentral-new")"
+check "customised settings.json: sidecar written" 1 "$(find "$T/bk/.claude" -name 'settings.json.protostar-new' | wc -l | tr -d ' ')"
+check "customised lefthook.yml: sidecar equals the template" "$(resolved_sha "$ROOT/skills/scaffold/shared/template-ts/lefthook.yml")" "$(sha "$T/bk/lefthook.yml.protostar-new")"
+check "customised ci-gates.sh: sidecar equals the template" "$(sha "$ROOT/skills/scaffold/shared/template/.claude/ci-gates.sh")" "$(sha "$T/bk/.claude/ci-gates.sh.protostar-new")"
 # control: the same project with the files left as seeded and aged to a released version is replaced
 seed "$T/bkc" nestjs
 age "$T/bkc" lefthook.yml
@@ -800,7 +800,7 @@ contains "waiting settings.json: names the written hook" ".claude/hooks/stop-che
 contains "waiting settings.json: says the checks fail until the merge" "verify-harness.sh and the live check above fail" "$out"
 contains "waiting settings.json: next step names the merge script" "harness-merge.sh" "$out"
 contains "waiting settings.json: next step names the project dir" "/wm\" .claude/settings.json (never mv or cp" "$out"
-contains "waiting settings.json: never mv or cp" "never mv or cp the .templatecentral-new file over it" "$out"
+contains "waiting settings.json: never mv or cp" "never mv or cp the new-version file over it" "$out"
 contains "waiting settings.json: the live check still ran" "live check:" "$out"
 absent "control, clean apply: no waiting block" "WAITING FOR MERGE" "$(run "$T/c")"
 
@@ -1059,7 +1059,7 @@ out=$(cd "$T/m2-pt" && bash .claude/verify-harness.sh 2>&1)
 contains "partial: verify-harness warns" "only partly updated" "$out"
 # once the project merges the open file the next run stamps the current version and clears the marker
 # the user takes the new version: the sidecar replaces the file
-mv "$T/m2-pt/docs/harness.md.templatecentral-new" "$T/m2-pt/docs/harness.md"
+mv "$T/m2-pt/docs/harness.md.protostar-new" "$T/m2-pt/docs/harness.md"
 commit "$T/m2-pt" merged
 out=$(run "$T/m2-pt" --apply); rc=$?
 check "partial then merged: apply exits 0" 0 $rc

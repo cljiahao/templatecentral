@@ -1,4 +1,4 @@
-<!-- templateCentral: nextjs@6.0.0 -->
+<!-- protostar: nextjs@6.0.0 -->
 # AGENTS.md — __TC_PROJECT_TITLE__
 
 > Next.js 16: `cookies()`, `headers()`, `params`, `searchParams` are async; `middleware.ts` is now `proxy.ts`.

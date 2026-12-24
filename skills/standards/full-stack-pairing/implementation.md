@@ -8,7 +8,7 @@ Connect a templateCentral frontend to a templateCentral backend through a same-o
 
 ## Inputs
 
-Scan the current directory and its immediate subdirectories for `AGENTS.md` files whose line 1 is a `<!-- templateCentral: <stack>@` marker; the stack says which is frontend and backend. Ask only if either side has zero or several candidates. A side without the marker is not a templateCentral project: run `templatecentral:migrate`, and if it is still absent, exit without generating files.
+Scan the current directory and its immediate subdirectories for `AGENTS.md` files whose line 1 is a `<!-- protostar: <stack>@` (older: `<!-- templateCentral:`) marker; the stack says which is frontend and backend. Ask only if either side has zero or several candidates. A side without the marker is not a templateCentral project: run `templatecentral:migrate`, and if it is still absent, exit without generating files.
 
 ## Supported Pairings
 

@@ -312,8 +312,8 @@ TAIL_FILE="$SHARED/template-tail/AGENTS-tail.md"
 run_tail() { # run_tail <stack> <project dir> [skill-dir for the script] — PART=tail on <project dir>
   (cd "$2" && TC_STACK=$1 TC_PART=tail TC_CI="" bash "${3:-$SK}/shared/tc-copy.sh" "$2" 2>&1)
 }
-BM='<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->'
-EM='<!-- END:templatecentral-tail -->'
+BM='<!-- BEGIN:protostar-tail (managed by protostar Step G; edits inside are overwritten; put repo rules outside) -->'
+EM='<!-- END:protostar-tail -->'
 no_tail_tmp() { # no_tail_tmp <dir>... — succeeds when no .AGENTS.* temp file is left in any dir
   local d
   for d in "$@"; do ! compgen -G "$d/.AGENTS.*" >/dev/null || return 1; done
@@ -1669,8 +1669,8 @@ for sc in nextjs:'pnpm exec tsc --noEmit --incremental' vite-react:'pnpm exec ts
 import sys
 base, tail, cmd, got = sys.argv[1:]
 body = open(tail, "rb").read().replace(b"see delta table for stack command", cmd.encode())
-BEGIN = b"<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->\n"
-END = b"<!-- END:templatecentral-tail -->\n"
+BEGIN = b"<!-- BEGIN:protostar-tail (managed by protostar Step G; edits inside are overwritten; put repo rules outside) -->\n"
+END = b"<!-- END:protostar-tail -->\n"
 want = open(base, "rb").read() + b"\n" + BEGIN + b"\n" + body.rstrip(b"\n") + b"\n\n" + END
 print("ok" if open(got, "rb").read() == want else "differs")
 PY
@@ -1693,7 +1693,7 @@ cp "$tgt/AGENTS.md" "$T/tail-idem.once"
 out=$(run_tail nextjs "$tgt"); ec=$?
 check 0 "$ec" "agents_tail_idempotent: the re-run exits 0 ($out)"
 check 1 "$(cmp -s "$T/tail-idem.once" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_idempotent: a second identical run changes nothing"
-check 1 "$([[ "$(grep -c 'BEGIN:templatecentral-tail' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_idempotent: one BEGIN marker"
+check 1 "$([[ "$(grep -c 'BEGIN:protostar-tail' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_idempotent: one BEGIN marker"
 sed 's/^## Security$/## Security EDITED/' "$T/tail-idem.once" > "$tgt/AGENTS.md"
 run_tail nextjs "$tgt" >/dev/null
 check 1 "$(cmp -s "$T/tail-idem.once" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_idempotent: an edit inside the markers is overwritten, the text outside kept"
@@ -1703,20 +1703,20 @@ check 1 "$([[ $ec -ne 0 && "$out" == *"has an '## AI Harness' heading but no"* &
 for bad in "$BM" "$BM"$'\n'"$BM"$'\n'"$EM" "$EM"$'\n'"$BM"; do
   tgt="$T/tail-malformed"; rm -rf "$tgt"; mkdir -p "$tgt"; printf 'x\n%s\n' "$bad" > "$tgt/AGENTS.md"; cp "$tgt/AGENTS.md" "$T/tail-malformed.before"
   out=$(run_tail nextjs "$tgt"); ec=$?
-  check 1 "$([[ $ec -ne 0 && "$out" == *"templatecentral-tail"* ]] && cmp -s "$T/tail-malformed.before" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_malformed_markers: refuses, file untouched ($out)"
+  check 1 "$([[ $ec -ne 0 && "$out" == *"protostar-tail"* ]] && cmp -s "$T/tail-malformed.before" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_malformed_markers: refuses, file untouched ($out)"
 done
 # whole-line markers: prose that quotes a marker is not a marker; a heading with a suffix still counts; END last without a newline
 tgt="$T/tail-prose"; rm -rf "$tgt"; mkdir -p "$tgt"
 # shellcheck disable=SC2016  # literal backticks: the prose quotes the marker names
-printf 'Mention `BEGIN:templatecentral-tail` and `END:templatecentral-tail` in prose.\n' > "$tgt/AGENTS.md"
+printf 'Mention `BEGIN:protostar-tail` and `END:protostar-tail` in prose.\n' > "$tgt/AGENTS.md"
 out=$(run_tail nextjs "$tgt"); ec=$?
-check 1 "$([[ $ec -eq 0 && "$(grep -c '^<!-- BEGIN:templatecentral-tail' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_prose_mention: backticked marker text is ignored, the tail is appended ($out)"
+check 1 "$([[ $ec -eq 0 && "$(grep -c '^<!-- BEGIN:protostar-tail' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_prose_mention: backticked marker text is ignored, the tail is appended ($out)"
 out=$(run_tail nextjs "$tgt"); ec=$?
 check 0 "$ec" "agents_tail_prose_mention: the re-run replaces ($out)"
-check 1 "$([[ "$(grep -c '^<!-- BEGIN:templatecentral-tail' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_prose_mention: still one tail after the re-run"
+check 1 "$([[ "$(grep -c '^<!-- BEGIN:protostar-tail' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_prose_mention: still one tail after the re-run"
 tgt="$T/tail-suffix"; rm -rf "$tgt"; mkdir -p "$tgt"; printf '## Harness (project)\nold\n' > "$tgt/AGENTS.md"
 out=$(run_tail nextjs "$tgt"); ec=$?
-check 1 "$([[ $ec -eq 0 && "$(grep -c '^## Harness (project)$' "$tgt/AGENTS.md")" == 1 && "$(grep -c '^<!-- BEGIN:templatecentral-tail' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_heading_suffix: a ## Harness (project) section is the repo's own, so the tail appends ($out)"
+check 1 "$([[ $ec -eq 0 && "$(grep -c '^## Harness (project)$' "$tgt/AGENTS.md")" == 1 && "$(grep -c '^<!-- BEGIN:protostar-tail' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_heading_suffix: a ## Harness (project) section is the repo's own, so the tail appends ($out)"
 tgt="$T/tail-fenced"; rm -rf "$tgt"; mkdir -p "$tgt"
 # shellcheck disable=SC2016  # a literal code fence
 printf '```md\n## Harness\n```\n' > "$tgt/AGENTS.md"
@@ -1731,30 +1731,30 @@ check 1 "$([[ "$(modeof "$tgt/AGENTS.md")" == 640 ]] && no_tail_tmp "$tgt" && ec
 # symlinked AGENTS.md, CRLF, fastapi, suffixed BEGIN, fenced markers
 tgt="$T/tail-link"; rm -rf "$tgt"; mkdir -p "$tgt"; printf 'top\n' > "$tgt/CLAUDE.md"; ln -s CLAUDE.md "$tgt/AGENTS.md"
 run_tail nextjs "$tgt" >/dev/null; run_tail nextjs "$tgt" >/dev/null
-check 1 "$([[ -L "$tgt/AGENTS.md" && "$(readlink "$tgt/AGENTS.md")" == CLAUDE.md && "$(grep -c '^<!-- BEGIN:templatecentral-tail' "$tgt/CLAUDE.md")" == 1 ]] && no_tail_tmp "$tgt" && echo 1 || echo 0)" "agents_tail_symlink: the link survives two runs and the target holds one block"
+check 1 "$([[ -L "$tgt/AGENTS.md" && "$(readlink "$tgt/AGENTS.md")" == CLAUDE.md && "$(grep -c '^<!-- BEGIN:protostar-tail' "$tgt/CLAUDE.md")" == 1 ]] && no_tail_tmp "$tgt" && echo 1 || echo 0)" "agents_tail_symlink: the link survives two runs and the target holds one block"
 tgt="$T/tail-crlf"; rm -rf "$tgt"; mkdir -p "$tgt"; printf 'top\r\nrules\r\n' > "$tgt/AGENTS.md"
 run_tail nextjs "$tgt" >/dev/null; cp "$tgt/AGENTS.md" "$T/tail-crlf.once"; run_tail nextjs "$tgt" >/dev/null
-check 1 "$([[ "$(grep -c '^<!-- BEGIN:templatecentral-tail' "$tgt/AGENTS.md")" == 1 ]] && cmp -s "$T/tail-crlf.once" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_crlf: two runs leave one block and the file is idempotent"
-printf '<!-- BEGIN:templatecentral-tail (managed by templateCentral Step G; edits inside are overwritten; put repo rules outside) -->\r\nold\r\n<!-- END:templatecentral-tail -->\r\n' > "$tgt/AGENTS.md"
+check 1 "$([[ "$(grep -c '^<!-- BEGIN:protostar-tail' "$tgt/AGENTS.md")" == 1 ]] && cmp -s "$T/tail-crlf.once" "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_crlf: two runs leave one block and the file is idempotent"
+printf '<!-- BEGIN:protostar-tail (managed by protostar Step G; edits inside are overwritten; put repo rules outside) -->\r\nold\r\n<!-- END:protostar-tail -->\r\n' > "$tgt/AGENTS.md"
 out=$(run_tail nextjs "$tgt"); ec=$?
-check 1 "$([[ $ec -eq 0 && "$(grep -c '^<!-- BEGIN:templatecentral-tail' "$tgt/AGENTS.md")" == 1 && "$(grep -c '^old' "$tgt/AGENTS.md")" == 0 ]] && echo 1 || echo 0)" "agents_tail_crlf: CRLF marker lines still match ($out)"
+check 1 "$([[ $ec -eq 0 && "$(grep -c '^<!-- BEGIN:protostar-tail' "$tgt/AGENTS.md")" == 1 && "$(grep -c '^old' "$tgt/AGENTS.md")" == 0 ]] && echo 1 || echo 0)" "agents_tail_crlf: CRLF marker lines still match ($out)"
 tgt="$T/tail-fastapi"; rm -rf "$tgt"; mkdir -p "$tgt"; printf 'top\n' > "$tgt/AGENTS.md"
 run_tail fastapi "$tgt" >/dev/null; cp "$tgt/AGENTS.md" "$T/tail-fastapi.once"; run_tail fastapi "$tgt" >/dev/null
 check 1 "$(cmp -s "$T/tail-fastapi.once" "$tgt/AGENTS.md" && grep -qF 'python -m pyright src/' "$tgt/AGENTS.md" && echo 1 || echo 0)" "agents_tail_idempotent[fastapi]: two runs are byte-identical"
-tgt="$T/tail-suffixed-begin"; rm -rf "$tgt"; mkdir -p "$tgt"; printf '<!-- BEGIN:templatecentral-tail-foo -->\n' > "$tgt/AGENTS.md"
+tgt="$T/tail-suffixed-begin"; rm -rf "$tgt"; mkdir -p "$tgt"; printf '<!-- BEGIN:protostar-tail-foo -->\n' > "$tgt/AGENTS.md"
 out=$(run_tail nextjs "$tgt"); ec=$?
-check 1 "$([[ $ec -eq 0 && "$(grep -c '^<!-- BEGIN:templatecentral-tail-foo' "$tgt/AGENTS.md")" == 1 && "$(grep -c '^<!-- BEGIN:templatecentral-tail (managed' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_suffixed_begin: a BEGIN line with a suffix is not a marker ($out)"
+check 1 "$([[ $ec -eq 0 && "$(grep -c '^<!-- BEGIN:protostar-tail-foo' "$tgt/AGENTS.md")" == 1 && "$(grep -c '^<!-- BEGIN:protostar-tail (managed' "$tgt/AGENTS.md")" == 1 ]] && echo 1 || echo 0)" "agents_tail_suffixed_begin: a BEGIN line with a suffix is not a marker ($out)"
 tgt="$T/tail-fenced-markers"; rm -rf "$tgt"; mkdir -p "$tgt"
 # shellcheck disable=SC2016  # a literal code fence
 printf '```md\n%s\n%s\n```\n' "$BM" "$EM" > "$tgt/AGENTS.md"
 out=$(run_tail nextjs "$tgt"); ec=$?
-check 1 "$([[ $ec -eq 0 && "$(grep -c '^<!-- BEGIN:templatecentral-tail' "$tgt/AGENTS.md")" == 2 && "$(head -4 "$tgt/AGENTS.md" | tail -1)" == '```' ]] && echo 1 || echo 0)" "agents_tail_fenced_markers: markers inside a code fence are ignored and the tail is appended ($out)"
+check 1 "$([[ $ec -eq 0 && "$(grep -c '^<!-- BEGIN:protostar-tail' "$tgt/AGENTS.md")" == 2 && "$(head -4 "$tgt/AGENTS.md" | tail -1)" == '```' ]] && echo 1 || echo 0)" "agents_tail_fenced_markers: markers inside a code fence are ignored and the tail is appended ($out)"
 tgt="$T/tail-chain"; rm -rf "$tgt"; mkdir -p "$tgt/sub"; printf 'top\n' > "$tgt/sub/real.md"; ln -s sub/real.md "$tgt/mid.md"; ln -s mid.md "$tgt/AGENTS.md"
 run_tail nextjs "$tgt" >/dev/null; run_tail nextjs "$tgt" >/dev/null
-check 1 "$([[ -L "$tgt/AGENTS.md" && -L "$tgt/mid.md" && "$(grep -c '^<!-- BEGIN:templatecentral-tail' "$tgt/sub/real.md")" == 1 ]] && no_tail_tmp "$tgt" "$tgt/sub" && echo 1 || echo 0)" "agents_tail_symlink_chain: both links survive and the real file holds one block"
+check 1 "$([[ -L "$tgt/AGENTS.md" && -L "$tgt/mid.md" && "$(grep -c '^<!-- BEGIN:protostar-tail' "$tgt/sub/real.md")" == 1 ]] && no_tail_tmp "$tgt" "$tgt/sub" && echo 1 || echo 0)" "agents_tail_symlink_chain: both links survive and the real file holds one block"
 tgt="$T/tail-abslink"; rm -rf "$tgt"; mkdir -p "$tgt/proj" "$tgt/elsewhere"; printf 'top\n' > "$tgt/elsewhere/CLAUDE.md"; ln -s "$tgt/elsewhere/CLAUDE.md" "$tgt/proj/AGENTS.md"
 run_tail nextjs "$tgt/proj" >/dev/null; run_tail nextjs "$tgt/proj" >/dev/null
-check 1 "$([[ -L "$tgt/proj/AGENTS.md" && "$(grep -c '^<!-- BEGIN:templatecentral-tail' "$tgt/elsewhere/CLAUDE.md")" == 1 ]] && no_tail_tmp "$tgt/proj" "$tgt/elsewhere" && echo 1 || echo 0)" "agents_tail_symlink_absolute: the absolute link survives and its target holds one block"
+check 1 "$([[ -L "$tgt/proj/AGENTS.md" && "$(grep -c '^<!-- BEGIN:protostar-tail' "$tgt/elsewhere/CLAUDE.md")" == 1 ]] && no_tail_tmp "$tgt/proj" "$tgt/elsewhere" && echo 1 || echo 0)" "agents_tail_symlink_absolute: the absolute link survives and its target holds one block"
 # without an AGENTS.md the command refuses and creates nothing, so >> cannot make the file
 tgt="$T/tail-noagents"; rm -rf "$tgt"; mkdir -p "$tgt"; before=$(snap "$tgt")
 out=$(run_tail nextjs "$tgt"); ec=$?

@@ -31,7 +31,7 @@ cp "<skill-dir>/../scaffold/nextjs/template-agents/AGENTS.md" AGENTS.md
 
 With the Edit tool, replace `__TC_PROJECT_TITLE__` with the project title (one line). Then move any project-specific notes from `AGENTS.md.bak` under `## Project-Specific Notes`.
 
-For fastapi, nestjs and vite-react: keep the existing content and set line 1 to the first line of `<skill-dir>/../scaffold/<stack>/template-agents/AGENTS.md` (`head -n 1`; never type the version). The marker must be final here: Step 4f hashes `AGENTS.md`, so a later edit leaves a stale `origin_hash`. Step G writes the `## AI Harness` tail between its `templatecentral-tail` markers; write nothing of it by hand.
+For fastapi, nestjs and vite-react: keep the existing content and set line 1 to the first line of `<skill-dir>/../scaffold/<stack>/template-agents/AGENTS.md` (`head -n 1`; never type the version). The marker must be final here: Step 4f hashes `AGENTS.md`, so a later edit leaves a stale `origin_hash`. Step G writes the `## AI Harness` tail between its `protostar-tail` markers; write nothing of it by hand.
 
 Every stack's rules section carries this one line; add it if absent and restate no policy: *"Comments: see `templatecentral:standards (code-standards)`, file `comments.md`."* Do **not** overwrite an existing lint config; recommend the scaffold's comment rules from `<skill-dir>/../scaffold/<stack>/template/eslint.config.mjs` or `<skill-dir>/../scaffold/fastapi/template/pyproject.toml` (TS: `no-inline-comments: 'error'`, `sonarjs/no-commented-code: 'error'`, `linterOptions.reportUnusedDisableDirectives` and `reportUnusedInlineConfigs` at `'error'`, `sonarjs/todo-tag`/`fixme-tag` as `warn`; FastAPI: Ruff `ERA`, `PGH003`, `PGH004`, `RUF100`, `TD005`).
 

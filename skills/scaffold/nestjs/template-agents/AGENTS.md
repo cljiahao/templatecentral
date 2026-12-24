@@ -1,4 +1,4 @@
-<!-- templateCentral: nestjs@6.0.0 -->
+<!-- protostar: nestjs@6.0.0 -->
 # AGENTS.md — __TC_PROJECT_TITLE__
 
 ## Stack

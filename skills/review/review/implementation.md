@@ -8,7 +8,7 @@ Review changed files against two layers: (1) the quality checks under **What to 
 
 ## Stack Detection
 
-Read the stack from the `<!-- templateCentral: <stack>@` marker on `AGENTS.md` line 1; absent, detect it from project files (`next.config.*` nextjs; `vite.config.*` without a `next.config.*` vite-react; `nest-cli.json` or `@nestjs/core` in `package.json` nestjs; `fastapi` in `requirements.txt` fastapi), none found: stop and report; ask the user when that is ambiguous (several stacks, as in a monorepo).
+Read the stack from the `<!-- protostar: <stack>@` (older: `<!-- templateCentral:`) marker on `AGENTS.md` line 1; absent, detect it from project files (`next.config.*` nextjs; `vite.config.*` without a `next.config.*` vite-react; `nest-cli.json` or `@nestjs/core` in `package.json` nestjs; `fastapi` in `requirements.txt` fastapi), none found: stop and report; ask the user when that is ambiguous (several stacks, as in a monorepo).
 
 ## Steps
 

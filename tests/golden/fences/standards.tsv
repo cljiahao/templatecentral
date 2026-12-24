@@ -2,7 +2,7 @@
 4c71823c01f6f1aa801aa361f05ce46db335e194df1bbee8045d214459af6995	skills/standards/code-standards/fastapi.md	Dependency Rules	0	-
 c16ca8cb17b1d8d2364ca95c6383ddfd069ec0eebac55c5544b2e35d76ff1e40	skills/standards/code-standards/nestjs.md	DTOs and Validation	0	typescript
 47fb838d8c210e0f08e7a137e9ebd53e57179c49655fe2a2249bcdd2f798a2cb	skills/standards/code-standards/nestjs.md	Module Structure	0	-
-30bf77d9c253e19973be4576b1fa3f0ced96701c888a4fa97226cb6213fb33bb	skills/standards/drift-check/implementation.md	Step 1 — Confirm a templateCentral project	0	-
+b726623a4918aa2c28b3dd9175659ecd063a7baf5c8c71cb2f53770cf99446f4	skills/standards/drift-check/implementation.md	Step 1 — Confirm a templateCentral project	0	-
 a6de310fdd0b3f1c11773b85470dba6afa6f927f15ef6f20374e56c19a604f7d	skills/standards/drift-check/implementation.md	Step 4 — Convention drift report	0	-
 c25bb58843e251ef0a2a0018a4ee5007c5415894ea00e46ce834e283280d5825	skills/standards/full-stack-pairing/implementation.md	Frontend `.env`	0	env
 7c264ac94299b5f8b5226711464fb4c9864a8196370f20b57543c986b64392da	skills/standards/full-stack-pairing/implementation.md	Next.js	0	typescript

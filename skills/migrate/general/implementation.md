@@ -20,10 +20,10 @@ Goal: bring an existing project up to the templateCentral standard in one run: m
 
 ## Phase 0 — Check for Version Upgrade (agent, autonomous)
 
-Check `AGENTS.md` line 1 for a templateCentral version marker:
+Check `AGENTS.md` line 1 for a version marker (older projects: `<!-- templateCentral: ...`, read the same way):
 
 ```
-<!-- templateCentral: <stack>@<version> -->
+<!-- protostar: <stack>@<version> -->
 ```
 
 **If no marker** → skip to Phase 1 (stack detection).
@@ -32,7 +32,7 @@ Check `AGENTS.md` line 1 for a templateCentral version marker:
 
 **If a marker is present** → check whether `.claude/harness.json` exists. The two signals answer different questions: the marker says the project is a templateCentral project and names its stack; `.claude/harness.json` says the harness is seeded, so it alone decides between refresh and seed.
 
-- **`.claude/harness.json` exists** → run the harness refresh first: load `general/harness-refresh.md` and follow it (dry run, confirm, apply, merge the `.templatecentral-new` files). When it is done, load and run **Phase 5** (5a–5c; offer 5d) for the source-level checks and the optional extras the refresh does not touch. A project that has `.claude/harness.json` never takes the Phase 1–4 path.
+- **`.claude/harness.json` exists** → run the harness refresh first: load `general/harness-refresh.md` and follow it (dry run, confirm, apply, merge the `.protostar-new` files, and any older `.templatecentral-new` ones). When it is done, load and run **Phase 5** (5a–5c; offer 5d) for the source-level checks and the optional extras the refresh does not touch. A project that has `.claude/harness.json` never takes the Phase 1–4 path.
 
 - **`.claude/harness.json` does not exist** → a light adoption wrote the marker but never seeded
   the harness. Do **not** exit. Skip Phases 1–3 and present:
@@ -50,7 +50,7 @@ Check `AGENTS.md` line 1 for a templateCentral version marker:
   User A → load `general/format-base.md` and do it before anything writes a file, then proceed to Phase 4.
   User B → print "No changes made." Exit.
 
-**If the marker names a version before the one in the scaffold marker (line 1 of `<skill-dir>/../scaffold/<stack>/template-agents/AGENTS.md`)** → the file-existence rules above and below decide the route, not the version. Run `harness-refresh` when `.claude/harness.json` exists, else the seed offer above, then `defect-report.sh` (see "Known-defect report"). A project from `@5.x` or earlier can carry hooks whose `command` in `.claude/settings.json` is an array: Claude Code skips them, so they never ran. `harness-refresh.sh` does not rewrite a `settings.json` it cannot match to a shipped hash; it writes `.claude/settings.json.templatecentral-new`, so replace every array-form hook with the exec form from that file when you merge it.
+**If the marker names a version before the one in the scaffold marker (line 1 of `<skill-dir>/../scaffold/<stack>/template-agents/AGENTS.md`)** → the file-existence rules above and below decide the route, not the version. Run `harness-refresh` when `.claude/harness.json` exists, else the seed offer above, then `defect-report.sh` (see "Known-defect report"). A project from `@5.x` or earlier can carry hooks whose `command` in `.claude/settings.json` is an array: Claude Code skips them, so they never ran. `harness-refresh.sh` does not rewrite a `settings.json` it cannot match to a shipped hash; it writes `.claude/settings.json.protostar-new`, so replace every array-form hook with the exec form from that file when you merge it.
 
 ---
 
