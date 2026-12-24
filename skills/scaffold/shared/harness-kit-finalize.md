@@ -32,7 +32,7 @@ With the Edit tool, replace `__TC_PROJECT_TITLE__` in `docs/CONSTITUTION.md` wit
 
 **Prerequisites:** run only after the stack's verify skills exist (and `next-migrate` for nextjs); the script refuses when one is missing.
 
-Write `.claude/harness.json` with the copy script. It hashes every seeded file present (`AGENTS.md`, `CLAUDE.md` if the stack's CLAUDE.md step created it, `settings.json`, the verify skills of the delta table, `/skill-audit`, every file under `.claude/hooks/` including `local/`, the git-hook layer, the CI files Step B3 seeded and the harness scripts), takes `templatecentral_version` from the plugin's `.claude-plugin/plugin.json`, and refuses when the file already exists or a verify skill is missing:
+Write `.claude/harness.json` with the copy script. It hashes every seeded file present (`AGENTS.md`, `CLAUDE.md` if the stack's CLAUDE.md step created it, `settings.json`, the verify skills of the delta table, `/skill-audit`, every file under `.claude/hooks/` including `local/`, the git-hook layer, the CI files Step B3 seeded and the harness scripts), takes `protostar_version` from the plugin's `.claude-plugin/plugin.json`, and refuses when the file already exists or a verify skill is missing:
 
 ```bash
 TC_STACK=<stack> TC_PART=manifest TC_ADO_WIKI=<true|false> bash "<skill-dir>/shared/tc-copy.sh" "<target>"

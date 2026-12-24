@@ -23,7 +23,7 @@ if [ -n "$base" ]; then
   case "$base" in -* | *[!A-Za-z0-9._/-]*) echo "check-workarounds: base '$base' is not a ref name. Pass origin/<branch>." >&2; exit 2 ;; esac
   git rev-parse --verify -q "$base^{commit}" > /dev/null || { echo "check-workarounds: base '$base' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 2; }
 else
-  # No base named: resolve_base picks it (templatecentral.base, origin/HEAD, origin/main, origin/master). With none, the first-push decision is gate-ratchet.sh's own, the one check-shared-gates.sh asks: it is asked, not repeated here.
+  # No base named: resolve_base picks it (protostar.base, origin/HEAD, origin/main, origin/master). With none, the first-push decision is gate-ratchet.sh's own, the one check-shared-gates.sh asks: it is asked, not repeated here.
   base=$(resolve_base) || base=""
   if [ -z "$base" ]; then
     [ -f scripts/gate-ratchet.sh ] || { echo "check-workarounds: no base found and scripts/gate-ratchet.sh is missing, so a first push cannot be told from a broken checkout. Fetch origin, or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2; exit 2; }
@@ -36,7 +36,7 @@ else
         exit 0
         ;;
     esac
-    echo "check-workarounds: no base found (no templatecentral.base key, origin/HEAD, origin/main, origin/master) and this is not a first push. $(missing_base_fix) In CI fetch with full history (fetch-depth 0). Or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2
+    echo "check-workarounds: no base found (no protostar.base key, origin/HEAD, origin/main, origin/master) and this is not a first push. $(missing_base_fix) In CI fetch with full history (fetch-depth 0). Or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2
     exit 2
   fi
   base=$(full_ref "$base")
