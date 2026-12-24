@@ -174,7 +174,7 @@ check 1 "$(rc bash scripts/check-versions.sh)" "a README with a wrong version cl
 cp "$X/README.good" "$X/README.md"; rm -f "$X/README.good"
 # The same checks also read EXAMPLES.md (doc sync), AGENTS.md (doc sync and version claims) and skills markdown (version claims): a docs-only change to those must fail them too.
 for f in EXAMPLES.md AGENTS.md skills/scaffold/SKILL.md; do cp "$X/$f" "$X/$f.good"; done
-printf '\nTry templatecentral:no-such-skill here.\n' >> "$X/EXAMPLES.md"
+printf '\nTry protostar:no-such-skill here.\n' >> "$X/EXAMPLES.md"
 check 1 "$(rc bash scripts/check-doc-sync.sh)" "an EXAMPLES.md reference to a missing skill fails the always-run doc sync"
 cp "$X/EXAMPLES.md.good" "$X/EXAMPLES.md"
 python3 - "$X" <<'PYC'

@@ -1,6 +1,6 @@
 <!-- ref: add/auth/vite-react.md
      loaded-by: add/SKILL.md
-     prereq: Stack = Vite + React. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = Vite + React. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Vite + React
 
 Wires the template's generic `AuthProvider` to a real backend, adds the login UI and protects routes in a templateCentral Vite + React SPA.
@@ -42,9 +42,9 @@ Auth lives in a backend API. Common patterns:
 - **A CSRF token** on every non-GET request — the backend issues it as a readable `XSRF-TOKEN` cookie, the SPA echoes it back in an `X-CSRF-Token` header, and the backend rejects any mismatch. An attacker's page can send the cookie but cannot read the token. The templateCentral backends HMAC-bind the token to the session (OWASP signed double-submit), so injected or stale tokens fail too.
 - **A strict CORS allowlist** on the backend — never `Access-Control-Allow-Origin: *` together with credentials.
 
-**Same-origin only:** cookie mode requires the SPA to reach the API through a reverse proxy on its own origin (`VITE_API_BASE_URL=/api` → Vite `server.proxy` in dev, nginx `location /api/` in production — snippets in `templatecentral:standards (full-stack-pairing)`); the backend's `XSRF-TOKEN` cookie is host-only, so a direct call to an API on another host leaves `csrfHeader()` empty and every non-GET 403s.
+**Same-origin only:** cookie mode requires the SPA to reach the API through a reverse proxy on its own origin (`VITE_API_BASE_URL=/api` → Vite `server.proxy` in dev, nginx `location /api/` in production — snippets in `protostar:standards (full-stack-pairing)`); the backend's `XSRF-TOKEN` cookie is host-only, so a direct call to an API on another host leaves `csrfHeader()` empty and every non-GET 403s.
 
-**Backend contract.** The FastAPI and NestJS auth skills implement all three in their **Browser Client (Cookie Mode)** section — enable it on the backend (`templatecentral:add (auth)` there; `templatecentral:standards (full-stack-pairing)` says when). Without it their auth reads only `Authorization: Bearer`, so every guarded call from this SPA is a 401. The service below targets these endpoints (under `VITE_API_BASE_URL`):
+**Backend contract.** The FastAPI and NestJS auth skills implement all three in their **Browser Client (Cookie Mode)** section — enable it on the backend (`protostar:add (auth)` there; `protostar:standards (full-stack-pairing)` says when). Without it their auth reads only `Authorization: Bearer`, so every guarded call from this SPA is a 401. The service below targets these endpoints (under `VITE_API_BASE_URL`):
 
 | Call | Endpoint | Notes |
 |------|----------|-------|
@@ -67,7 +67,7 @@ Run `TC_PART=leaf TC_LEAF=add/auth/vite-react bash "<skill-dir>/../scaffold/shar
 
 #### 3. Send the Session and CSRF Token from `ApiClient`
 
-Every other backend call goes through `ApiClient` (`src/lib/clients/api-client.ts`; create it from `templatecentral:standards (full-stack-pairing)` → Frontend HTTP Client if missing). Add these two members — do not redefine the class; subclasses inherit them:
+Every other backend call goes through `ApiClient` (`src/lib/clients/api-client.ts`; create it from `protostar:standards (full-stack-pairing)` → Frontend HTTP Client if missing). Add these two members — do not redefine the class; subclasses inherit them:
 
 ```typescript
 // src/lib/clients/api-client.ts — add to the existing ApiClient class

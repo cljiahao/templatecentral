@@ -1,6 +1,6 @@
 <!-- ref: add/logging/nestjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## NestJS — Structured Logging
 
 **What already exists in the template:**
@@ -34,7 +34,7 @@ LoggerModule.forRoot({
 
 Unhandled exceptions: do not re-copy the `HttpExceptionFilter` here. Check `src/common/filters/http-exception.filter.ts` first:
 
-- **`templatecentral:add (error-handling)` already applied** (the filter has an `else` branch calling `this.logger.warn(...)`): it already logs 5xx at `error` and 4xx at `warn` — skip this step.
+- **`protostar:add (error-handling)` already applied** (the filter has an `else` branch calling `this.logger.warn(...)`): it already logs 5xx at `error` and 4xx at `warn` — skip this step.
 - **Scaffold filter only** (a lone `if (isServerError) this.logger.error(...)`): replace that one `if` with the block below so 4xx are logged too — never add it alongside, or every 5xx logs twice. Keep the generic client message for 5xx unchanged:
 
 ```ts
@@ -84,7 +84,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 }
 ```
 
-For login events, add logging to the `AuthService` that `templatecentral:add (database)` generated (same `login(dto)` shape for Drizzle, Kysely, and Mongoose). Inject the logger next to the existing collaborators, then log on both branches:
+For login events, add logging to the `AuthService` that `protostar:add (database)` generated (same `login(dto)` shape for Drizzle, Kysely, and Mongoose). Inject the logger next to the existing collaborators, then log on both branches:
 
 ```ts
 // src/modules/auth/auth.service.ts — additions only

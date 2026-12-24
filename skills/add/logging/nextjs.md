@@ -1,6 +1,6 @@
 <!-- ref: add/logging/nextjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Next.js — Structured Logging
 
 **What already exists in the template:**
@@ -42,7 +42,7 @@ Unhandled exceptions already reach `logError`; Tier 1 needs no wiring.
 
 #### Tier 2 — Standard (+ Tier 1)
 
-**Auth events** — the auth route from `templatecentral:add (auth)` already wraps both handlers in `withLogging`. Add `import { logger } from '@/lib/logger';` and replace its `POST` export:
+**Auth events** — the auth route from `protostar:add (auth)` already wraps both handlers in `withLogging`. Add `import { logger } from '@/lib/logger';` and replace its `POST` export:
 
 ```ts
 // src/app/api/auth/[...all]/route.ts

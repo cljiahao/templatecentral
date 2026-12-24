@@ -63,6 +63,9 @@ README.md	bash scripts/check-versions.sh
 README.md	bash scripts/count-load.sh --base origin/main
 README.md	bash scripts/count-load.sh --summary all --base origin/main
 README.md	bash scripts/check-versions.test.sh
+README.md	bash scripts/lint-skills.test.sh --shard 1/3
+README.md	bash scripts/lint-skills.test.sh --shard 2/3
+README.md	bash scripts/lint-skills.test.sh --shard 3/3
 EXAMPLES.md	bash scripts/lint-skills.sh skills/
 EXAMPLES.md	STRICT_DOC_SYNC=1 bash scripts/validate-manifest.sh .claude-plugin
 EXAMPLES.md	bash scripts/check-doc-sync.sh
@@ -70,6 +73,9 @@ EXAMPLES.md	bash scripts/check-versions.sh
 EXAMPLES.md	bash scripts/count-load.sh --base origin/main
 EXAMPLES.md	bash scripts/count-load.sh --summary all --base origin/main
 EXAMPLES.md	bash scripts/ci-docs-only.test.sh
+EXAMPLES.md	bash scripts/lint-skills.test.sh --shard 1/3
+EXAMPLES.md	bash scripts/lint-skills.test.sh --shard 2/3
+EXAMPLES.md	bash scripts/lint-skills.test.sh --shard 3/3
 CONTRIBUTING.md	bash scripts/lint-skills.sh skills/
 CONTRIBUTING.md	STRICT_DOC_SYNC=1 bash scripts/validate-manifest.sh .claude-plugin
 CONTRIBUTING.md	bash scripts/check-doc-sync.sh

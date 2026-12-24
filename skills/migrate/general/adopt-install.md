@@ -1,6 +1,6 @@
 <!-- ref: migrate/general/adopt-install.md
      loaded-by: migrate/general/implementation.md
-     prereq: Phase 3 A step 3 on an adopted project, before Phase 4 runs a gate. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Phase 3 A step 3 on an adopted project, before Phase 4 runs a gate. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 # Adopt route: install, ignore files and docs
 
 Run these in order before the first seeded gate. Values come from `<skill-dir>/../scaffold/<stack>/template/`; never loosen one. Keep every key the project already has.

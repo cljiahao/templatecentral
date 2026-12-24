@@ -1,6 +1,6 @@
 <!-- ref: add/pagination/vite-react.md
      loaded-by: add/SKILL.md
-     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ### Vite + React (React Query)
 
 Run `TC_PART=leaf TC_LEAF=add/pagination/vite-react bash "<skill-dir>/../scaffold/shared/tc-copy.sh" "<target>"` now. It copies every file in `<skill-dir>/pagination/vite-react/template/` (listed in `<skill-dir>/pagination/vite-react/template.manifest`) into the project, and writes nothing, ending with a `STOP:` line, when a path is in the way. A later step that names one of those files only explains it.
@@ -18,7 +18,7 @@ export { usePagination, type Paginated } from './use-pagination';
 
 The FastAPI and NestJS pagination endpoints return `{ data: { items, pagination: { page, limit, total, hasMore } } }` (non-list endpoints return bare bodies). Validate it as-is.
 
-**Update, don't overwrite**: if `templatecentral:add (feature)` already created `project.schema.ts`, keep its `projectItemSchema` and add only `paginatedProjectsSchema`; if `types.ts` already declares `ProjectItem`, skip the `ProjectItem` export below and import the type from `../types`. Create the file as shown only when it is absent.
+**Update, don't overwrite**: if `protostar:add (feature)` already created `project.schema.ts`, keep its `projectItemSchema` and add only `paginatedProjectsSchema`; if `types.ts` already declares `ProjectItem`, skip the `ProjectItem` export below and import the type from `../types`. Create the file as shown only when it is absent.
 
 ```ts
 // src/features/project/schemas/project.schema.ts
@@ -46,7 +46,7 @@ export const paginatedProjectsSchema = z.object({
 });
 ```
 
-The service calls the backend through `ApiClient` (`src/lib/clients/api-client.ts`, defined in `templatecentral:standards (full-stack-pairing)` → Frontend HTTP Client; create it from there if missing), which carries the session cookie and CSRF header once `templatecentral:add (auth)` is applied. The list endpoint's shape changes from a bare array to the paginated envelope, so if `api/project-service.ts` already exists (from add (feature)), replace `ProjectClient.list` with the one below, add `fetchProjects`, and remove `ProjectService.getAll` (update its callers to `fetchProjects`) — do not overwrite the file's other methods.
+The service calls the backend through `ApiClient` (`src/lib/clients/api-client.ts`, defined in `protostar:standards (full-stack-pairing)` → Frontend HTTP Client; create it from there if missing), which carries the session cookie and CSRF header once `protostar:add (auth)` is applied. The list endpoint's shape changes from a bare array to the paginated envelope, so if `api/project-service.ts` already exists (from add (feature)), replace `ProjectClient.list` with the one below, add `fetchProjects`, and remove `ProjectService.getAll` (update its callers to `fetchProjects`) — do not overwrite the file's other methods.
 
 ```ts
 // src/features/project/api/project-service.ts

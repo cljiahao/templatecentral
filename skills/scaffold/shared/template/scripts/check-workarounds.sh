@@ -13,7 +13,7 @@
 # - a marker in a string that has an unbalanced quote before it on the line, or in a docstring line that starts with a comment sign: it is read as a comment and flagged (a comment sign after a closed string literal is a real comment)
 # - a marker in a changed file whose extension is not py, pyi, ts, tsx, mts, cts, js, jsx, mjs or cjs
 set -uo pipefail
-. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-workarounds: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-workarounds: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null || { echo "check-workarounds: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 head=$(git rev-parse --verify -q "HEAD^{commit}") || { echo "check-workarounds: no commit yet; nothing to compare. Commit first, then push."; exit 0; }

@@ -1,6 +1,6 @@
 <!-- ref: add/mutation-testing/typescript.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified as Next.js, NestJS, or Vite+React. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack identified as Next.js, NestJS, or Vite+React. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## TypeScript Stacks — Mutation Testing (StrykerJS)
 
 Opt-in mutation gate: StrykerJS with the Vitest runner, run by `scripts/check-mutation-diff.sh` on the whole source files a branch touches. It fails when a mutant on a changed line survives.
@@ -9,7 +9,7 @@ Opt-in mutation gate: StrykerJS with the Vitest runner, run by `scripts/check-mu
 
 ### Prerequisites
 
-Requires a project scaffolded with `templatecentral:scaffold` for Next.js, NestJS, or Vite+React.
+Requires a project scaffolded with `protostar:scaffold` for Next.js, NestJS, or Vite+React.
 
 ### Dependencies
 

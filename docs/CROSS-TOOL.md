@@ -18,7 +18,7 @@ templateCentral is built on two cross-vendor open standards, so most of it trave
 | **Harness — in-agent half** | per-tool | `.claude/hooks/` + `settings.json` are Claude Code-specific. Adapters live at [`adapters/opencode/`](../adapters/opencode/), [`adapters/codex/`](../adapters/codex/) and [`adapters/pi/`](../adapters/pi/). |
 
 **The one snag: skill naming.** templateCentral's registered skills are named with the
-`templatecentral:` namespace (e.g. `name: templatecentral:scaffold`) — a Claude Code plugin
+`protostar:` namespace (e.g. `name: protostar:scaffold`) — a Claude Code plugin
 convention. The Agent-Skills standard requires `name` to be lowercase-hyphen and to match the skill's
 directory name. Run the generator below to produce a tool-agnostic copy with the namespace stripped.
 

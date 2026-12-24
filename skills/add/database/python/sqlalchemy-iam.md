@@ -1,6 +1,6 @@
 <!-- ref: add/database/python/sqlalchemy-iam.md
      loaded-by: add/database/python.md → add/SKILL.md
-     prereq: Stack = FastAPI, DB = SQLAlchemy + AWS IAM (high compliance, PostgreSQL only). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = FastAPI, DB = SQLAlchemy + AWS IAM (high compliance, PostgreSQL only). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI + SQLAlchemy + AWS IAM (High Compliance)
 
 > **PostgreSQL only** — `psycopg` 3 with boto3-signed tokens; MySQL IAM needs a different driver and is not covered.
@@ -195,7 +195,7 @@ Confirm all tests pass.
 
 ## Completing Auth Integration (SQLAlchemy + IAM)
 
-> **Only if `templatecentral:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
+> **Only if `protostar:add` (auth) ran first** — replaces its 501 stubs with database-backed code.
 
 Repository, service and router wiring is **identical** to standard SQLAlchemy (only A2–A6 differ). Load `cat "<skill-dir>/database/python/sqlalchemy.md"` and apply only its "Completing Auth Integration" steps, exactly as written. Skip its A1–A9 and do not run its copy step: this leaf already wrote `src/database/`, and the standard `session.py` would replace the IAM one.
 

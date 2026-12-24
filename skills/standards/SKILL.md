@@ -1,5 +1,5 @@
 ---
-name: templatecentral:standards
+name: protostar:standards
 description: Use when reviewing code quality, naming conventions, validation patterns, drift, or full-stack type contracts in a templateCentral project.
 ---
 

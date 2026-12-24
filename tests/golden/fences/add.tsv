@@ -19,7 +19,7 @@ baf35ae4eb27958adbf5d20c49fee76208b86f3d55f8b150419b40389b9bba61	skills/add/ai-s
 6ef8ec22b8a9ead0ef80ecf81ac959eb78b492589310f4772cd1fa56e683a3e6	skills/add/ai-security/implementation.md	LLM10 — Unbounded Consumption	1	-
 1655362f54602b135516342a704304a83573dca1e9ebf8fda21260779a643643	skills/add/auth/fastapi.md	1. Add Auth Schemas	0	python
 515acfe240340e33300fbc0042ea0a4b45f48cb64da12b37144f691704b1bc6f	skills/add/auth/fastapi.md	1. Add Auth Schemas	1	python
-75a15a8a40a5108fc6f0b3dcb699334821c043fada0ee0cbec3760a1f23f26c7	skills/add/auth/fastapi.md	10. Protect Routes	0	python
+bdc851eb7d4b982fbf5187940f31c676221720f603a6dcbef3e0aa67c2496f09	skills/add/auth/fastapi.md	10. Protect Routes	0	python
 83a9168f004ce3fe5bed687e3427621ae108cc3a87060a071ab3d49abf5d086c	skills/add/auth/fastapi.md	11. Tests	0	python
 dca59fbbb01af9bd6545118ef547dba46f9aba6e0f3d86d233251ad07f7e1dd8	skills/add/auth/fastapi.md	11. Tests	1	python
 400da53556ff9e89dfa9b8c91976ef152dd23296ddae2ece800c85d84da9f31a	skills/add/auth/fastapi.md	11. Tests	2	python
@@ -30,7 +30,7 @@ ffd14d6910932175c4f1703ca04060481a63b04c09180f20705afa3d2b058da1	skills/add/auth
 fc09357630d7a63f3d663d8c20ab395482c69e357d130c24389ba4908206adfe	skills/add/auth/fastapi.md	4. Create Auth Dependency	0	python
 d494407d3f2e93a4aae14eaf021bc0ecba52a61e0c6824e8ecdf81f16031c5b3	skills/add/auth/fastapi.md	5. Create Authorization Helpers	0	python
 4f019a4ff00b4b033624286d86b5d259ef409b404468cd43b17541faf0b7de12	skills/add/auth/fastapi.md	5. Create Authorization Helpers	1	python
-d22a5f4eb42707c05be98951c1ca4292bae2511cc55d0e3dbc5069d00e00dfdb	skills/add/auth/fastapi.md	6. Create Auth Service	0	python
+99458c9709708b0c43c301791f2377cf4984e7c83bea4f9f875b19ffff5e6c10	skills/add/auth/fastapi.md	6. Create Auth Service	0	python
 4d81f7d64d1c85b003fc8b1df0517a185b4361f5160af73315f44dfbad050d71	skills/add/auth/fastapi.md	7. Add Auth Tag	0	python
 f1b6c71ab73d383e73e72ac3d26386fc4c4049f7adf20e4447de128195706035	skills/add/auth/fastapi.md	8. Create Auth Router	0	python
 97705a8c4ccec4032aee1c7593dd684a95313c19851784b3a5528b1a387e5f5c	skills/add/auth/fastapi.md	9. Register the Router	0	python
@@ -57,7 +57,7 @@ cc7353d6948cb443eb8aafe0ab74b448a0f79e7fb4f31dba7787599cb0c70d33	skills/add/auth
 bda03ed5e4ea3ceb7c12d0ca87dc42a4fe9355dd0abb66ffb9e7cd224b5614e4	skills/add/auth/nestjs.md	6. Create Authorization Helpers	2	typescript
 7ba2d90f7d901a6706ee6b7f2d08e8084d4964782e3486edf000f5238f2c1991	skills/add/auth/nestjs.md	6. Create Authorization Helpers	3	typescript
 3cc82d63c8a0c7fcba1be69a2b66cde2b1c741c5b640d2b833fb79a85caa970e	skills/add/auth/nestjs.md	6. Create Authorization Helpers	4	typescript
-9bfec651ae27565fcad8e5b2e7f6a35ef9a3ffc8eb62cfd1e74235c0ceea086f	skills/add/auth/nestjs.md	7. Create Auth Service	0	typescript
+7599b5c2dd08bccd74eee20f7a20392cdcb2898c418f0ef35436c47e7f382f10	skills/add/auth/nestjs.md	7. Create Auth Service	0	typescript
 ccf4fe1aa8e7f2564edfe2a0f028175c595d9c448ce46fa82190c227afe566fe	skills/add/auth/nestjs.md	8. Create Auth Controller	0	typescript
 23e2ea260ef2fdd650b3e481acc1817440aa6ca3dd36b289fec05fc66324d431	skills/add/auth/nestjs.md	9. Create Auth Module	0	typescript
 c4d7b271ce21a59cbb741806df7bc20e414e0cebf7cbf5d3797cb173397a1986	skills/add/auth/nestjs.md	Browser Client (Cookie Mode)	0	typescript
@@ -75,7 +75,7 @@ b191dcea0d7ff202a71eeb3cc9892669db37131788bff63d09c5b827bb36b148	skills/add/auth
 13d24cc471b1e4c48188d5a8a9a8e5abb11d8e4fd1e2ed4504ca4c5d1d16fb33	skills/add/auth/nextjs.md	10. Create `src/features/auth/` components	3	ts
 f73b596cb4b4860fd0a3ea8cab67a42ad344d95a392ca986ca4588f59ea8c2cf	skills/add/auth/nextjs.md	10. Create `src/features/auth/` components	4	ts
 5371da16bdf70ea4e1994a214159a82b74b5954d7e3d663890c838f146b3bcc0	skills/add/auth/nextjs.md	11. Update `.env.example` and `.env.local`	0	-
-680544d975d3b919530bc3ad0a0b56bfe34a6adb00f5b529effb07f52e9f05a7	skills/add/auth/nextjs.md	12. Update project `AGENTS.md`	0	markdown
+2bffa976b4c88bb562e986e11b0f514fba6652451dff6c82ba6822cbdcc7aabe	skills/add/auth/nextjs.md	12. Update project `AGENTS.md`	0	markdown
 5781bb8e5a8fef5bbba04a898f4ae4bc84fa84445bc6e24237b99a6f66f3dc5a	skills/add/auth/nextjs.md	13. Session usage patterns	0	ts
 0cf588085857dd51e482146c1bf5f9599c4670ab89b6740577378b7e5a2a1124	skills/add/auth/nextjs.md	13. Session usage patterns	1	ts
 88e702cf9303a7b402d3abf552569a30cbe784b352432171c6dbf72f11f7cb5d	skills/add/auth/nextjs.md	13. Session usage patterns	2	tsx

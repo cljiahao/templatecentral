@@ -1,6 +1,6 @@
 <!-- ref: standards/validation-patterns/nestjs.md
      loaded-by: standards/SKILL.md
-     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 ### NestJS (TypeScript + Zod via nestjs-zod)
 
 The global `ZodValidationPipe` (`APP_PIPE`) validates every `createZodDto` `@Body()`/`@Query()` type. Plain-typed params (`@Param('id') id: string`) are not validated, so give them an explicit pipe.

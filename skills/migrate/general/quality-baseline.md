@@ -1,6 +1,6 @@
 <!-- ref: migrate/general/quality-baseline.md
      loaded-by: migrate/general/implementation.md → migrate/SKILL.md; standards/drift-check/implementation.md → standards/SKILL.md
-     prereq: Stack known. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Stack known. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Quality baseline
 

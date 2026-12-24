@@ -19,7 +19,7 @@ body:
     id: skill
     attributes:
       label: Affected skill
-      placeholder: "e.g. templatecentral:add (auth), scaffold/nestjs/source-files.md"
+      placeholder: "e.g. protostar:add (auth), scaffold/nestjs/source-files.md"
     validations:
       required: true
   - type: textarea

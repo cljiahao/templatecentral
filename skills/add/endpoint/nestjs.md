@@ -1,6 +1,6 @@
 <!-- ref: add/endpoint/nestjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified as NestJS. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack identified as NestJS. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 # Add an Endpoint (NestJS module)
 
@@ -86,7 +86,7 @@ export class TaskRepository {
 }
 ```
 
-The repository is persistence-only — it returns `undefined`/`false` for a missing row and the service decides that is a 404. Swap the `Map` for Drizzle/Mongoose after `templatecentral:add (database)`.
+The repository is persistence-only — it returns `undefined`/`false` for a missing row and the service decides that is a 404. Swap the `Map` for Drizzle/Mongoose after `protostar:add (database)`.
 
 ### 5. Create Service
 
@@ -213,7 +213,7 @@ The controller above is **fully public**: anyone can create, update and delete r
   export class TaskController {
   ```
 
-- **No auth yet**: ask whether unauthenticated POST/PATCH/DELETE on `/tasks` is intended; if not, run `templatecentral:add` (auth) first. Ownership is separate from authentication: the service must also check that the caller owns a row before updating or deleting it.
+- **No auth yet**: ask whether unauthenticated POST/PATCH/DELETE on `/tasks` is intended; if not, run `protostar:add` (auth) first. Ownership is separate from authentication: the service must also check that the caller owns a row before updating or deleting it.
 
 ### 7. Create Module
 

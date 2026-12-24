@@ -4,7 +4,7 @@ description: Run Drizzle push/migrate for this project with a safety gate.
 allowed-tools: Bash(pnpm *)
 ---
 
-Check that `src/integrations/database/` exists before running — database must be wired up first (`templatecentral:add (database)`).
+Check that `src/integrations/database/` exists before running — database must be wired up first (`protostar:add (database)`).
 
 - `pnpm db:push` — dev only, no migration files generated (schema overwrite)
 - `pnpm db:migrate` — production-safe, generates migration files

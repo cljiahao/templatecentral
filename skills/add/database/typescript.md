@@ -1,10 +1,10 @@
 <!-- ref: add/database/typescript.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified as NestJS or Next.js (TypeScript). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack identified as NestJS or Next.js (TypeScript). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 
 # TypeScript Database Stack Router
 
-Migration intent ("migrate/upgrade to IAM") → stop and say "Run `templatecentral:migrate`."
+Migration intent ("migrate/upgrade to IAM") → stop and say "Run `protostar:migrate`."
 
 Stack from `AGENTS.md` line 1 (`nestjs@` or `nextjs@`). Ask *"SQL (PostgreSQL) or MongoDB?"* unless the user named a library.
 

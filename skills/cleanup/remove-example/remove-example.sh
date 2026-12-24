@@ -106,7 +106,7 @@ SH=$(cd -P -- "$(dirname -- "$src")" 2>/dev/null && pwd -P) || die "cannot locat
 
 AGENTS=$ROOT/AGENTS.md
 [ ! -L "$AGENTS" ] || die "AGENTS.md is a symlink"
-[ -f "$AGENTS" ] || die "no AGENTS.md: run templatecentral:migrate first"
+[ -f "$AGENTS" ] || die "no AGENTS.md: run protostar:migrate first"
 STACK=
 MARK_VER=
 IFS= read -r line <"$AGENTS" || [ -n "$line" ] || line=
@@ -117,7 +117,7 @@ case "$line" in
     MARK_VER=${line#*@}
     MARK_VER=${MARK_VER%' -->'} ;;
 esac
-case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no protostar (or older templateCentral) marker naming a stack on line 1: run templatecentral:migrate first" ;; esac
+case "$STACK" in nestjs | nextjs | vite-react | fastapi) ;; *) die "AGENTS.md has no protostar (or older templateCentral) marker naming a stack on line 1: run protostar:migrate first" ;; esac
 
 MANIFEST=$SH/$STACK.manifest
 TPL=$SH/../../scaffold/$STACK/template
