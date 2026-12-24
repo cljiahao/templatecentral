@@ -322,6 +322,23 @@ for spec in v4.5.0:nestjs/source-files.md v4.6.0:nestjs/source-files.md v5.0.1:s
   check "9 $tag control: the edit stays" 1 "$(grep -c 'every change has a ticket' "$T/ce-$tag/$CON")"
 done
 
+# The project has no record of the hook, so only the released list can prove it: a matching record in harness.json removes it on its own.
+echo "== 10 the retired hooks as release 4.5.0 shipped them are removed with no record to lean on"
+for h in post-edit-typecheck subagent-stop; do
+  for st in nestjs nextjs vite-react fastapi; do
+    d="$T/h45-$h-$st"
+    doc_body v4.5.0 "$st/source-files.md" ".claude/hooks/$h.sh" "$T/$h.$st" || { echo "FAIL 10 fetch $st $h"; fail=1; continue; }
+    seed "$d" || exit 1
+    cp "$T/$h.$st" "$d/.claude/hooks/$h.sh"; cp -R "$d" "$d-edited"; echo '# mine' >>"$d-edited/.claude/hooks/$h.sh"
+    commit "$d" seed; commit "$d-edited" seed
+    out=$(run "$d" --apply)
+    contains "10 $st: apply removes the 4.5.0 $h.sh" "removed  .claude/hooks/$h.sh" "$out"
+    check "10 $st: $h.sh is gone" no "$(exists "$d/.claude/hooks/$h.sh")"
+    run "$d-edited" --apply >/dev/null
+    check "10 $st control: an edited $h.sh stays" yes "$(exists "$d-edited/.claude/hooks/$h.sh")"
+  done
+done
+
 echo "== the generated lists are current and cover the fixtures"
 for f in verify-harness.v5.7.0 session-context.v6.0.0 post-edit-typecheck.v5.0.1 post-tool-failure.v5.7.0; do
   h=$(sha "$FIX/$f.body")
