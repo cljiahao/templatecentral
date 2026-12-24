@@ -253,6 +253,14 @@ for S in ts py; do
   run $S; check 0 "$EC" "B3 ($S): only origin/master present, fragment already there, exits 0 offline ($OUT)"; has "nothing to check" "$OUT" "B3 ($S): its own line"
 done
 
+# An edited, older lib.sh has no base_key: a configured base key stops the gate, and with no key nothing changes.
+for key in protostar templatecentral; do
+  fresh py; echo 'unset -f base_key' >> "$W/scripts/lib.sh"; commit oldlib; git -C "$W" push -q origin HEAD:main 2> /dev/null
+  run py; check 0 "$EC" "old lib.sh with no key passes as before ($OUT)"; has "nothing to check" "$OUT" "old lib.sh with no key: its own line"
+  git -C "$W" config "$key.base" origin/main
+  run py; check 2 "$EC" "old lib.sh with $key.base set stops ($OUT)"; has "has no base_key" "$OUT" "old lib.sh with $key.base: the message names the cause"
+done
+
 # F1: a py file that only looks like a test name (latest_x.py, a fixtures folder) is no test file, so a fix with only those exits 1.
 fresh py; fixsrc; frag bug.fixed.md; tf py red tests/latest_data.py; tf py red tests/fixtures/test_fix.py; commit fix
 run py; check 1 "$EC" "F1 (py): lookalike names and a fixtures folder are no test files ($OUT)"; has "a fix needs a test that fails without it" "$OUT" "F1 (py): message"

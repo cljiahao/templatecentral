@@ -99,6 +99,93 @@ check 0 "$EC" "probe 2a: a base that holds the pristine harness passes"
 OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/check-harness-base.sh 2>&1); EC=$?
 check 2 "$EC" "probe 2a: a key that names no usable base stops the push ($OUT)"
 
+# An edited, older lib.sh has no base_key: a configured base key stops the pre-push harness check, and with no key nothing changes.
+for key in protostar templatecentral; do
+  seed "p2o-$key"; base_here
+  cp "$TPL/scripts/check-harness-base.sh" "$D/scripts/"
+  echo 'unset -f base_key' >> "$D/scripts/lib.sh"
+  write_manifest "$D" 8.0.0 "${HASHED[@]}"
+  commit_all "$D"
+  (cd "$D" && git update-ref refs/remotes/origin/main HEAD)
+  OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/check-harness-base.sh 2>&1); EC=$?
+  check 0 "$EC" "old lib.sh with no key passes as before ($OUT)"
+  (cd "$D" && git config --local "$key.base" origin/main)
+  OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash scripts/check-harness-base.sh 2>&1); EC=$?
+  check 2 "$EC" "old lib.sh with $key.base set stops ($OUT)"
+  has "has no base_key" "$OUT" "old lib.sh with $key.base: the message names the cause"
+done
+
+# Two git keys that name different bases: --base auto names both, and the exit code stays.
+seed p2k; base_here
+(cd "$D" && git config --local protostar.base origin/main && git config --local templatecentral.base origin/develop)
+run_base; check 2 "$EC" "auto with two different keys exits 2 ($OUT)"
+has "protostar.base" "$OUT" "auto with two different keys names the new key"
+has "templatecentral.base" "$OUT" "auto with two different keys names the older key"
+lacks_base=$OUT
+case "$lacks_base" in *"no base branch found"*) FAIL=$((FAIL + 1)); echo "FAIL: auto with two different keys still reports a missing base" ;; *) PASS=$((PASS + 1)) ;; esac
+(cd "$D" && git config --local templatecentral.base origin/main)
+run_base; check 0 "$EC" "auto with two equal keys passes as before ($OUT)"
+
+# An edited, older lib.sh has no base_key: --base auto stops when a base key is set; an explicit base and no key run as before.
+seed p2v; base_here
+echo 'unset -f base_key' >> "$D/scripts/lib.sh"
+write_manifest "$D" 8.0.0 "${HASHED[@]}"
+commit_all "$D"
+(cd "$D" && git update-ref refs/remotes/origin/main HEAD)
+run_base; check 0 "$EC" "old lib.sh with no key: --base auto passes as before ($OUT)"
+(cd "$D" && git config --local protostar.base origin/main)
+run_base; check 2 "$EC" "old lib.sh with protostar.base set: --base auto stops ($OUT)"
+has "has no base_key" "$OUT" "old lib.sh: --base auto names the cause"
+run_base origin/main; check 0 "$EC" "old lib.sh with protostar.base set: an explicit base runs as before ($OUT)"
+
+# The pre-push check judges the project folder above the script's own, however it is called.
+# hb_calls <label> <expected exit> <text>: absolute path, relative path from the root, relative path from a subfolder. Reads D (repository) and P (project folder inside it, empty for the root).
+hb_calls() {
+  local how
+  for how in abs root sub; do
+    case "$how" in
+      abs) OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash "$D/${P}scripts/check-harness-base.sh" 2>&1) ;;
+      root) OUT=$(cd "$D" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash "${P}scripts/check-harness-base.sh" 2>&1) ;;
+      sub) OUT=$(cd "$D/${P}src" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS bash ../scripts/check-harness-base.sh 2>&1) ;;
+    esac
+    EC=$?
+    check "$2" "$EC" "$1, called $how ($OUT)"
+    has "$3" "$OUT" "$1, called $how: the line"
+  done
+}
+# seed_sub <name>: the seeded project moved into app/ of the repository.
+seed_sub() {
+  seed "$1"
+  cp "$TPL/scripts/check-harness-base.sh" "$D/scripts/"
+  (cd "$D" && mkdir app && git mv scripts .claude src app/ && git add -A && git commit -q -m sub)
+  P=app/
+}
+drift() { printf '#!/usr/bin/env bash\nexit 0\n' > "$D/${P}.claude/verify-harness.sh"; commit_all "$D"; }
+unchecked() { (cd "$D" && git rm -q "${P}.claude/verify-harness.sh" && git commit -q -m unchecked); }
+
+P=
+seed p2s; base_here
+cp "$TPL/scripts/check-harness-base.sh" "$D/scripts/"
+commit_all "$D"
+hb_calls "a clean project at the root passes" 0 "matches the base commit"
+drift
+hb_calls "a changed checker at the root fails" 1 "CHANGED vs base: .claude/verify-harness.sh"
+seed p2n
+cp "$TPL/scripts/check-harness-base.sh" "$D/scripts/"
+commit_all "$D"
+unchecked; base_here
+hb_calls "a root base without a checker is skipped" 0 "harness base check skipped"
+
+seed_sub p2sa; base_here
+hb_calls "a clean project in a subfolder is not supported" 2 "is not supported by this check"
+drift
+hb_calls "a changed checker in a subfolder stops" 2 "is not supported by this check"
+OUT=$(cd "$D/app" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS GIT_DIR="$D/.git" bash scripts/check-harness-base.sh 2>&1); EC=$?
+check 2 "$EC" "a subfolder project stops when a git hook exports GIT_DIR ($OUT)"
+seed_sub p2sn
+unchecked; base_here
+hb_calls "a subfolder base without a checker is skipped" 0 "harness base check skipped"
+
 # 2b lefthook.yml removed. This probe calls verify-harness.sh --base directly, which refuses the deletion. In a real push lefthook never runs the check once lefthook.yml is gone, so CI is the catch.
 seed p2b; base_here
 (cd "$D" && git rm -q lefthook.yml)

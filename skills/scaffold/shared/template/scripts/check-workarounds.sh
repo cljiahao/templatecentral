@@ -24,6 +24,11 @@ if [ -n "$base" ]; then
   git rev-parse --verify -q "$base^{commit}" > /dev/null || { echo "check-workarounds: base '$base' not found. Fetch with full history (fetch-depth 0) and run again." >&2; exit 2; }
 else
   # No base named: resolve_base picks it (protostar.base, origin/HEAD, origin/main, origin/master). With none, the first-push decision is gate-ratchet.sh's own, the one check-shared-gates.sh asks: it is asked, not repeated here.
+  # An edited, older lib.sh has no base_key: resolve_base may then drop a configured base. A rewritten base_key is not caught.
+  if ! declare -F base_key > /dev/null && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
+    echo "check-workarounds: scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (protostar:migrate)" >&2
+    exit 2
+  fi
   base=$(resolve_base) || base=""
   if [ -z "$base" ]; then
     [ -f scripts/gate-ratchet.sh ] || { echo "check-workarounds: no base found and scripts/gate-ratchet.sh is missing, so a first push cannot be told from a broken checkout. Fetch origin, or pass the base: bash scripts/check-workarounds.sh origin/<branch>." >&2; exit 2; }

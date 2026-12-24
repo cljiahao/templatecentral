@@ -39,6 +39,10 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-contract.XXXXXX") || die "cannot create a
 trap 'rm -rf "$tmp"' EXIT
 
 base=${1:-${GATE_BASE:-origin/main}}
+# An edited, older lib.sh has no base_key: its 127 would read as "no key set" and drop a configured base. A rewritten base_key is not caught.
+if [ -z "${1:-}${GATE_BASE:-}" ] && ! declare -F base_key > /dev/null && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
+  die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (protostar:migrate)"
+fi
 # No base named: the git config key protostar.base (the base the adopt guide names, e.g. origin/develop) is read the same way as in check-change-size.sh; a key that names no usable base is a failure, never a fall back to origin/main.
 if [ -z "${1:-}${GATE_BASE:-}" ] && base_key > /dev/null; then
   base=$(resolve_base) || die "git config protostar.base names no usable base (see the message above): fix or unset it"
