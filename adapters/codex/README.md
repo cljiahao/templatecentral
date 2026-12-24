@@ -21,7 +21,7 @@ way when wanted). Symlinked parents are not resolved, as in the OpenCode adapter
 
 ## Install
 
-1. Edit `hooks.json`: replace `/abs/path/to/templateCentral` with the path of your clone.
+1. Edit `hooks.json`: replace `/abs/path/to/protostar` with the path of your clone.
 2. Copy it to `.codex/hooks.json` in your project (or `~/.codex/hooks.json` for every project).
 3. Run `/hooks` in Codex and trust the hooks. Codex skips an unreviewed hook, and a changed hook until it is re-trusted.
 

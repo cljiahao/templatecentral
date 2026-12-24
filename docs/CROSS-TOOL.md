@@ -43,7 +43,7 @@ OpenChamber wraps OpenCode, so the same runtime applies. Register the generated 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "skills": { "paths": ["/abs/path/to/templateCentral/dist/agents-skills"] }
+  "skills": { "paths": ["/abs/path/to/protostar/dist/agents-skills"] }
 }
 ```
 

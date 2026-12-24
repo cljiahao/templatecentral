@@ -32,7 +32,7 @@ Add to `opencode.json` (project `./opencode.json` or global `~/.config/opencode/
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["/abs/path/to/templateCentral/adapters/opencode/protostar.plugin.js"]
+  "plugin": ["/abs/path/to/protostar/adapters/opencode/protostar.plugin.js"]
 }
 ```
 

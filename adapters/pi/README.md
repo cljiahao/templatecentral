@@ -24,7 +24,7 @@ Pi loads extensions from `~/.pi/agent/extensions/` (global) and `.pi/extensions/
 project is trusted). The extension imports `../shared/core.mjs`, so load it from the clone rather
 than copying `index.js` alone:
 
-- try it once: `pi -e /abs/path/to/templateCentral/adapters/pi/index.js`
+- try it once: `pi -e /abs/path/to/protostar/adapters/pi/index.js`
 - keep it: add the path to the `"extensions"` list in Pi's `settings.json`.
 
 Restart Pi after changing the list.

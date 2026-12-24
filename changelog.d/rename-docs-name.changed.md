@@ -1,0 +1,1 @@
+- Docs, adapters and repository files use the name Protostar. `adapters/opencode/templatecentral.plugin.js` is now `adapters/opencode/protostar.plugin.js`: update your `opencode.json` path. Adapter block messages start with `[protostar]`.
