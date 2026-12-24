@@ -13,7 +13,7 @@ force-exclude = true
 
 [tool.ruff.lint]
 # `select`, not `extend-select`: ruff >=0.16 enables ~413 rules by default, and this is the
-# deliberate scaffold-verified set. Per-tier and deferral rationale: templatecentral:standards
+# deliberate scaffold-verified set. Per-tier and deferral rationale: protostar:standards
 # code-standards (fastapi.md, comments.md).
 select = [
   "E4", "E7", "E9", "F", "I",

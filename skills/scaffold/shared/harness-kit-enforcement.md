@@ -1,6 +1,6 @@
 <!-- ref: scaffold/shared/harness-kit-enforcement.md
      loaded-by: scaffold/shared/harness-kit.md (index — catted together with it by scaffold/<stack>/source-files.md + migrate/general/phase-4-upgrade.md + migrate/general/phase-5-health-check.md) → scaffold/SKILL.md | migrate/SKILL.md
-     prereq: Stack identified; harness-kit.md (index + delta table) and the stack's variant file (harness-kit-ts.md or harness-kit-fastapi.md) loaded. Do not invoke this file directly — it is loaded at runtime by the templatecentral:scaffold and templatecentral:migrate skills. -->
+     prereq: Stack identified; harness-kit.md (index + delta table) and the stack's variant file (harness-kit-ts.md or harness-kit-fastapi.md) loaded. Do not invoke this file directly — it is loaded at runtime by the protostar:scaffold and protostar:migrate skills. -->
 
 # Shared Harness Kit — enforcement layer (Steps A–B5, every stack)
 
@@ -54,7 +54,7 @@ CI is the **hard gate** that can't be skipped before merge. Seed the gate script
 - **TS stacks** — the Vitest coverage reporters must include `cobertura` (the scaffold's `vitest.config.ts` already does; the scaffold also sets a global `thresholds: { lines: 80 }` and the ratchet blocks lowering it; generated shadcn primitives in `src/components/ui` are the only exclude, because they are not written by hand): `coverage: { provider: 'v8', reporter: ['text', 'cobertura', 'lcov'] }` → writes `coverage/cobertura-coverage.xml`.
 - **FastAPI** — run pytest with `--cov=src --cov-report=xml` → writes `coverage.xml`.
 
-**Pick the CI host.** A scaffold uses the host settled in `templatecentral:scaffold` Step 1. Otherwise read it from `git remote get-url origin` and any existing pipeline files. A GitHub workflow never runs on Azure Repos, so Azure never gets `ci.yml`. Check what existing pipelines run, including shared templates they `extends:` or `template:`.
+**Pick the CI host.** A scaffold uses the host settled in `protostar:scaffold` Step 1. Otherwise read it from `git remote get-url origin` and any existing pipeline files. A GitHub workflow never runs on Azure Repos, so Azure never gets `ci.yml`. Check what existing pipelines run, including shared templates they `extends:` or `template:`.
 
 | Host and existing pipelines | Run `TC_PART=ci` with |
 |---|---|

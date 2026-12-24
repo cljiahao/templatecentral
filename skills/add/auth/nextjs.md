@@ -1,9 +1,9 @@
 <!-- ref: add/auth/nextjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = Next.js. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = Next.js. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Next.js
 
-Adds **better-auth** (typed, SSO + email/password) to a templateCentral Next.js project.
+Adds **better-auth** (typed, SSO + email/password) to a Protostar Next.js project.
 
 > **Security requirement**: verify `package.json` → `next` meets the floor in the plugin's `<skill-dir>/../../.claude/rules/nextjs.md` before proceeding. Older versions carry `proxy.ts` auth-bypass advisories that silently defeat this skill.
 
@@ -42,7 +42,7 @@ Security-critical file.
 
 > `freshAge` (under `session`, for high-assurance flows) counts from session `createdAt`, not last activity: with `43200`, users re-authenticate after 12 h regardless of activity.
 
-> **Database**: with no `database` option, better-auth keeps accounts and sessions in process memory — lost on every restart, and broken across instances (serverless, replicas). `cookieCache` is only a 5-minute read-through cache, not storage. Add an adapter via `templatecentral:add` (database) before anything beyond local prototyping. With Drizzle v1, use `add/database/typescript/nextjs-drizzle.md` Step A9b (Relations v2 entry point); the default `better-auth/adapters/drizzle` output does not compile on Drizzle v1.
+> **Database**: with no `database` option, better-auth keeps accounts and sessions in process memory — lost on every restart, and broken across instances (serverless, replicas). `cookieCache` is only a 5-minute read-through cache, not storage. Add an adapter via `protostar:add` (database) before anything beyond local prototyping. With Drizzle v1, use `add/database/typescript/nextjs-drizzle.md` Step A9b (Relations v2 entry point); the default `better-auth/adapters/drizzle` output does not compile on Drizzle v1.
 
 > **Password hashing**: the default is scrypt. For argon2id, install `@node-rs/argon2` and override `emailAndPassword.password.hash`/`.verify`:
 > ```ts
@@ -245,7 +245,7 @@ Add under `## Architecture Decisions`:
 - `authClient` (src/lib/auth-client.ts) handles client-side session via `authClient.useSession()` — no SessionProvider needed
 - Authorization via `src/lib/authz.ts` (`hasRole` / `isOwner`, deny by default); roles come from `user.role`, never client input
 - Route groups: `(public)/` for public pages, `dashboard/` for authenticated pages
-- Sessions: in-memory (non-persistent, single-instance) by default; add database adapter (via templatecentral:add (database)) before anything beyond local prototyping
+- Sessions: in-memory (non-persistent, single-instance) by default; add database adapter (via protostar:add (database)) before anything beyond local prototyping
 ```
 
 #### 13. Session usage patterns

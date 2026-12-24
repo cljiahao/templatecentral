@@ -4,7 +4,7 @@
 
 This document defines the non-negotiable invariants for **__TC_PROJECT_TITLE__**.
 It applies to all contributors — human and AI agent alike. When `AGENTS.md`,
-templateCentral skills, or any other guidance conflicts with this document,
+Protostar skills, or any other guidance conflicts with this document,
 **this document wins**. No PR may be merged that violates these rules without
 an explicit `## Human Approval Override` section in the PR description.
 
@@ -17,7 +17,7 @@ an explicit `## Human Approval Override` section in the PR description.
 - Secrets stay out of code, git, logs and build output. Load them from environment
   variables fed by a secrets manager.
 - Routes that read or change user data authenticate before running business logic.
-  Add authentication (`templatecentral:add auth`) before the first such route.
+  Add authentication (`protostar:add auth`) before the first such route.
 - [Fill in: which mutations must write an audit log, or delete this line]
 
 ## 4. Testing Invariants

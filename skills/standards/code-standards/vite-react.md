@@ -1,6 +1,6 @@
 <!-- ref: standards/code-standards/vite-react.md
      loaded-by: standards/SKILL.md
-     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 ## Vite + React
 
 ### File Naming

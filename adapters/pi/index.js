@@ -49,6 +49,6 @@ export default function (pi) {
     try { r = await judgeSafe({ kind: "stop", root: resolveRoot(cwdOf(ctx)), stopHookActive: continued }); } catch (e) { r = failClosed(e); }
     continued = r.block;
     if (!r.block) return;
-    return { entries: [...(event.entries || []), { type: "custom_message", customType: "templatecentral-stop-gate", content: r.message, display: false }], continue: true };
+    return { entries: [...(event.entries || []), { type: "custom_message", customType: "protostar-stop-gate", content: r.message, display: false }], continue: true };
   });
 }

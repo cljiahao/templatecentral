@@ -1,6 +1,6 @@
 <!-- ref: add/ai-security/implementation.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack identified. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ---
 
 ## Checklist

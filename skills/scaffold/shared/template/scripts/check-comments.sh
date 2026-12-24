@@ -38,7 +38,7 @@ die() {
   printf 'check-comments: %s\n' "$1" >&2
   exit 2
 }
-. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-comments: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-comments: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null || { echo "check-comments: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 abs_dir() {
@@ -207,7 +207,7 @@ else
     candidates="$head_ref origin/main origin/master"
     # An edited, older lib.sh has no base_key: its 127 would read as "no key set" and drop a configured base. A rewritten base_key is not caught.
     if ! declare -F base_key > /dev/null && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
-      die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (templatecentral:migrate)"
+      die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (protostar:migrate)"
     fi
     if base_key > /dev/null; then
       candidates=$(resolve_base) || die "git config protostar.base names no usable base (see the message above): fix or unset it"
@@ -360,12 +360,12 @@ fi
 total=$(wc -l < "$wd/out" | tr -d ' ')
 bl=.claude/gate-baseline.txt
 if [ "$total" -gt 0 ] && [ "${first:-0}" = 1 ] && [ "$whole" = 0 ] && { [ -e "$bl" ] || [ -L "$bl" ]; }; then
-  [ -f "$here/gate-baseline.sh" ] || die "$bl exists but scripts/gate-baseline.sh is missing, so the recorded findings cannot be judged; restore it with templatecentral:migrate"
+  [ -f "$here/gate-baseline.sh" ] || die "$bl exists but scripts/gate-baseline.sh is missing, so the recorded findings cannot be judged; restore it with protostar:migrate"
   brc=0
   bash "$here/gate-baseline.sh" -C "$root" check comments colon --rc 1 < "$wd/out" > "$wd/gb.out" || brc=$?
   cat "$wd/gb.out"
   # Exit 0 alone is not a verdict: an empty or cut-off script exits 0 too.
-  if [ "$brc" = 0 ] && ! grep -q '^gate-baseline: comments ok ' "$wd/gb.out"; then die "scripts/gate-baseline.sh exited 0 without its verdict line; restore it with templatecentral:migrate"; fi
+  if [ "$brc" = 0 ] && ! grep -q '^gate-baseline: comments ok ' "$wd/gb.out"; then die "scripts/gate-baseline.sh exited 0 without its verdict line; restore it with protostar:migrate"; fi
   case "$brc" in
     0) printf 'check-comments: ok (%d finding(s) within the recorded baseline, %d file(s) checked)\n' "$total" "$nfiles"; exit 0 ;;
     1) ;;

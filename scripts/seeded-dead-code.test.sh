@@ -321,7 +321,7 @@ cp "$GATE" "$T/nolib/scripts/check-dead-code.sh"
 OUT=$(bash "$T/nolib/scripts/check-dead-code.sh" 2>&1)
 check 2 "$?" "lib.sh missing exits 2 ($OUT)"
 has "scripts/lib.sh is missing or unreadable" "$OUT" "lib.sh missing: names the cause"
-has "restore it with templatecentral:migrate" "$OUT" "lib.sh missing: names the fix"
+has "restore it with protostar:migrate" "$OUT" "lib.sh missing: names the fix"
 printf '# shellcheck shell=bash\n' > "$T/nolib/scripts/lib.sh"
 OUT=$(bash "$T/nolib/scripts/check-dead-code.sh" 2>&1)
 check 2 "$?" "lib.sh without count_in exits 2 ($OUT)"

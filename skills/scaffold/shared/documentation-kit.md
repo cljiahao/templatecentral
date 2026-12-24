@@ -1,11 +1,11 @@
 <!-- ref: scaffold/shared/documentation-kit.md
      loaded-by: scaffold/shared/harness-kit-finalize.md Step E3 (all stacks) + migrate/general/phase-4-upgrade.md + migrate/general/phase-5-health-check.md + add/documentation/implementation.md → scaffold/SKILL.md | migrate/SKILL.md | add/SKILL.md
-     prereq: A project with (or receiving) a .claude/ harness — templatecentral:scaffold has written it, templatecentral:migrate is retrofitting it, or templatecentral:add (documentation) is invoked standalone on an already-harnessed project. Do not invoke this file directly — it is loaded at runtime by the templatecentral:scaffold, templatecentral:migrate, and templatecentral:add skills. -->
+     prereq: A project with (or receiving) a .claude/ harness — protostar:scaffold has written it, protostar:migrate is retrofitting it, or protostar:add (documentation) is invoked standalone on an already-harnessed project. Do not invoke this file directly — it is loaded at runtime by the protostar:scaffold, protostar:migrate, and protostar:add skills. -->
 
 
 # Shared Documentation Kit
 
-Single source of truth for the docs a project carries and how they stay true. Stack-agnostic: the same steps run for `templatecentral:scaffold`, `templatecentral:migrate` and `templatecentral:add (documentation)`.
+Single source of truth for the docs a project carries and how they stay true. Stack-agnostic: the same steps run for `protostar:scaffold`, `protostar:migrate` and `protostar:add (documentation)`.
 
 The model: a root `README.md` (what the project is; how to run, test and build it), root `AGENTS.md`, one `docs/architecture.md` codemap, and a short `README.md` only at a package, service or feature-module boundary. `docs/adr/` is the project's own. No README per folder, no file lists. Enforcement is one offline script, `scripts/check-docs.sh`, wired into lefthook, CI and the harness hashes by `scaffold/shared/harness-kit*.md`. Fixing a stale doc happens in the same change, without asking.
 

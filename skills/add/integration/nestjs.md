@@ -1,6 +1,6 @@
 <!-- ref: add/integration/nestjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = nestjs. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## NestJS
 
 > **Placeholder names**: replace `github`/`Github` throughout with your service name (e.g. `stripe`/`Stripe`); file names, class names and imports must match.

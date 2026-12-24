@@ -79,7 +79,7 @@ esac
 
 # resolve_base (protostar.base) comes from the seeded lib.sh; a missing lib.sh fails closed, as in the other gates.
 case "$0" in */*) libdir=${0%/*} ;; *) libdir=. ;; esac
-. "$libdir/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate"
+. "$libdir/lib.sh" 2> /dev/null || die "scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate"
 declare -F resolve_base > /dev/null || die "scripts/lib.sh is empty or incomplete"
 
 for tool in awk mktemp rm tr sed grep find; do
@@ -492,7 +492,7 @@ if [ "$nb" -gt 0 ] && [ "$NOBASE" -eq 0 ]; then
   prefix=
   # An edited, older lib.sh has no base_key: its 127 would read as "no key set" and drop a configured base. A rewritten base_key is not caught.
   if [ -z "${BASEGIVEN:-}" ] && ! declare -F base_key > /dev/null && { git -C "$root" config --local --get protostar.base || git -C "$root" config --local --get templatecentral.base; } > /dev/null 2>&1; then
-    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (templatecentral:migrate)"
+    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (protostar:migrate)"
   fi
   if ! command -v git > /dev/null 2>&1; then why="git is missing"
   elif [ -z "${BASEGIVEN:-}" ] && base_key "$root" > /dev/null \

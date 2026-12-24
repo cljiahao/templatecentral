@@ -1,6 +1,6 @@
 <!-- ref: add/redaction/hook-node.md
      loaded-by: add/redaction/implementation.md → add/SKILL.md
-     prereq: Stack is NestJS, Next.js, or Vite + React (Node hook runtime); add (redaction) Steps 0–2 done. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack is NestJS, Next.js, or Vite + React (Node hook runtime); add (redaction) Steps 0–2 done. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Redaction hooks — Node runtime (TS stacks)
 
 **Part A** (masking hook) applies at implementation.md Step 3; **Part B** (`user-prompt-guard` warning) at Step 6.

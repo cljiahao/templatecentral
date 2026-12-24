@@ -1,11 +1,11 @@
 <!-- ref: add/auth/nestjs.md
      loaded-by: add/SKILL.md
-     prereq: Stack = NestJS. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = NestJS. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## NestJS
 
-Adds JWT authentication (Passport.js) to a templateCentral NestJS project.
+Adds JWT authentication (Passport.js) to a Protostar NestJS project.
 
-> **Stub notice:** `AuthService` is intentionally incomplete — `register` and `login` throw `NotImplementedException` (501) until `templatecentral:add` (database) completes them.
+> **Stub notice:** `AuthService` is intentionally incomplete — `register` and `login` throw `NotImplementedException` (501) until `protostar:add` (database) completes them.
 
 ### Dependencies
 
@@ -166,7 +166,7 @@ Vitest does not load `.env`, and `env.config.ts` now throws without `JWT_SECRET`
 
 **Apply when a browser SPA calls this API** — Vite + React auth (sends `credentials: 'include'` + `X-CSRF-Token`, never Bearer) or Next.js client components. Without it every `JwtAuthGuard` route answers that SPA with 401.
 
-**Same-origin only:** the SPA reaches this API through a reverse proxy on its own origin (Vite `server.proxy`, nginx `location /api/`, or Next.js `rewrites()` — snippets in `templatecentral:standards (full-stack-pairing)`); `XSRF-TOKEN` is host-only, so from another host every non-GET 403s.
+**Same-origin only:** the SPA reaches this API through a reverse proxy on its own origin (Vite `server.proxy`, nginx `location /api/`, or Next.js `rewrites()` — snippets in `protostar:standards (full-stack-pairing)`); `XSRF-TOKEN` is host-only, so from another host every non-GET 403s.
 
 Design (OWASP CSRF + Session Management cheat sheets, RFC 10017 *OAuth 2.0 for Browser-Based Applications* §6.1 cookie rules): the JWT rides in an `HttpOnly; Secure; SameSite=Strict; Path=/` cookie named `__Host-session` (`session` in dev, where `Secure` is off for plain-http localhost) — never in JS-readable storage. Unsafe methods carry a **signed double-submit** CSRF token: the readable `XSRF-TOKEN` cookie holds `nonce.HMAC(key, session, nonce)`, the SPA echoes it in `X-CSRF-Token`, and the guard recomputes the HMAC against the session cookie — so a token injected from a sibling subdomain or another session fails. Bearer requests skip the check (browsers never attach `Authorization` themselves), so API clients are unaffected. Hand-rolled on `node:crypto` rather than `@fastify/csrf-protection`, whose `onRequest`-hook model does not compose with Nest guards.
 
@@ -199,7 +199,7 @@ await fastify.register(fastifyCookie);
       ]),
 ```
 
-**5. `src/modules/auth/jwt-auth.guard.ts`** — add this method (import `ExecutionContext` from `@nestjs/common`, `type FastifyRequest` from `fastify`, `assertCsrf` from `./auth.cookies`; keep any constructor/`handleRequest` that `templatecentral:add (logging)` added):
+**5. `src/modules/auth/jwt-auth.guard.ts`** — add this method (import `ExecutionContext` from `@nestjs/common`, `type FastifyRequest` from `fastify`, `assertCsrf` from `./auth.cookies`; keep any constructor/`handleRequest` that `protostar:add (logging)` added):
 
 ```typescript
   override canActivate(context: ExecutionContext) {

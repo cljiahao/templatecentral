@@ -1,12 +1,12 @@
 <!-- ref: standards/drift-check/implementation.md
      loaded-by: standards/SKILL.md
-     prereq: Drift check workflow. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Drift check workflow. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 
 # Drift Check
 
-Compare the project's recorded templateCentral install version to the current plugin version, report convention drift, and optionally run dependency and security checks.
+Compare the project's recorded Protostar install version to the current plugin version, report convention drift, and optionally run dependency and security checks.
 
-## Step 1 — Confirm a templateCentral project
+## Step 1 — Confirm a Protostar project
 
 Line 1 of the project's `AGENTS.md` must be the harness marker (older projects: `<!-- templateCentral: ...`, read the same way):
 
@@ -14,14 +14,14 @@ Line 1 of the project's `AGENTS.md` must be the harness marker (older projects: 
 <!-- protostar: <stack>@<schema-version> -->
 ```
 
-`@X.Y.Z` is the harness *schema floor*, not the install version — never compare it to the plugin semver. No marker → not a templateCentral project; exit silently.
+`@X.Y.Z` is the harness *schema floor*, not the install version — never compare it to the plugin semver. No marker → not a Protostar project; exit silently.
 
 ## Step 2 — Read both versions
 
 - **Project version**: `protostar_version` (older projects: `templatecentral_version`) in the project's `.claude/harness.json`.
 - **Plugin version**: `version` in `<skill-dir>/../../.claude-plugin/plugin.json` (the version SSOT).
 
-**`.claude/harness.json` missing** → no recorded install version. Do not report drift; tell the user to run `templatecentral:migrate` to adopt the harness, then exit, unless the request asked for a quality check: then go to Step 6.
+**`.claude/harness.json` missing** → no recorded install version. Do not report drift; tell the user to run `protostar:migrate` to adopt the harness, then exit, unless the request asked for a quality check: then go to Step 6.
 
 ## Step 3 — Compare (semver `major.minor.patch`)
 
@@ -35,7 +35,7 @@ Read `<skill-dir>/../../CHANGELOG.md`. Extract every entry newer than the projec
 Report in this shape (content comes from the changelog — never invent entries):
 
 ```
-templateCentral convention drift detected
+Protostar convention drift detected
 
 Project install version: <project version>
 Current plugin version:  <plugin version>
@@ -62,4 +62,4 @@ Ask whether to run the dependency and security check. Run it when the user accep
 
 Run only when the request asked for a quality check, or after Step 5. Ask first and state the cost: the run executes the project's tests with coverage plus lint, typecheck, complexity and duplication (up to 10 minutes per tool). Skip this step when the user declines.
 
-On yes, load `cat "<skill-dir>/../migrate/general/quality-baseline.md"` and run its script with `--full`, only because the user said yes above. The script runs no project script, test or hook of its own; git reads the tree and may run filters that the user's git config defines. Its last row reports any write to the project. Print the metric table, then up to five worst offenders per category with file paths. If `docs/quality-baseline.md` exists, compare against its latest column (`after` if present, else `before`) and mark each metric that moved the wrong way. Exit 3 means no number got worse but a gate configuration file changed: show that list to the user and state what changed in each file; never call a threshold, scope or rule change neutral. Name each metric that misses the target and recommend `templatecentral:migrate` for the fix.
+On yes, load `cat "<skill-dir>/../migrate/general/quality-baseline.md"` and run its script with `--full`, only because the user said yes above. The script runs no project script, test or hook of its own; git reads the tree and may run filters that the user's git config defines. Its last row reports any write to the project. Print the metric table, then up to five worst offenders per category with file paths. If `docs/quality-baseline.md` exists, compare against its latest column (`after` if present, else `before`) and mark each metric that moved the wrong way. Exit 3 means no number got worse but a gate configuration file changed: show that list to the user and state what changed in each file; never call a threshold, scope or rule change neutral. Name each metric that misses the target and recommend `protostar:migrate` for the fix.

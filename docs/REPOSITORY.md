@@ -1,6 +1,6 @@
 # Repository structure
 
-Layout of the templatecentral repo. Back to the [README](../README.md).
+Layout of the Protostar repo. Back to the [README](../README.md).
 
 ```
 templatecentral/

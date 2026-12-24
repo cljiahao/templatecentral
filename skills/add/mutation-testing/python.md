@@ -1,6 +1,6 @@
 <!-- ref: add/mutation-testing/python.md
      loaded-by: add/SKILL.md
-     prereq: Stack identified as FastAPI. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack identified as FastAPI. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## FastAPI — Mutation Testing (mutmut)
 
 Opt-in mutation gate: mutmut, run by `scripts/check-mutation-diff.sh` on the whole source files a branch touches. It fails when a mutant on a changed line survives.

@@ -1,6 +1,6 @@
 # Skill Authoring Conventions
 
-This file is the single source of truth for all skill authoring rules in templateCentral.
+This file is the single source of truth for all skill authoring rules in Protostar.
 All other tasks and skill authors must follow these conventions exactly.
 
 ---
@@ -85,7 +85,7 @@ Line 1 of every reference file is this block, with no blank line inside it:
 ```
 <!-- ref: <path relative to skills/>
      loaded-by: <SKILL.md, or router → SKILL.md for a 3-level file>
-     prereq: <what must be known first>. Do not invoke this file directly — it is loaded at runtime by the templatecentral:<skill> skill. -->
+     prereq: <what must be known first>. Do not invoke this file directly — it is loaded at runtime by the protostar:<skill> skill. -->
 ```
 
 - Utility reference files (test, review, cleanup) end `— it is catted by agents via skills/<name>/SKILL.md (de-registered agent utility).` instead.
@@ -128,7 +128,7 @@ Only an exact-path row in `tests/golden/line-budget.txt` lets a file exceed its 
 
 ## Section 7: Naming Conventions
 
-- Registered skill: `skills/<capability>/`. Reference file: `<stack>.md` in the capability directory (`add/auth/fastapi.md`); a 3-level stack router is `<stack>.md` and its leaves sit in `<stack>/`.
+- Registered skill: `skills/<capability>/`. Reference file: `<stack>.md` in the capability directory (`add/auth/fastapi.md`); a 3-level stack router is `<stack>.md` and its leaves sit in `<stack>/`. Names from before the plugin became `protostar` are read, never written.
 - Stack names: `fastapi`, `nestjs`, `nextjs`, `vite-react`. Variants: lowercase with hyphens (`sqlalchemy`, `drizzle`).
 - A subdirectory shared by two stacks prefixes the stack: `nestjs-drizzle.md`, `nextjs-drizzle.md`.
 - No `index.md` (checked by `/tc-audit`, not by the lint).

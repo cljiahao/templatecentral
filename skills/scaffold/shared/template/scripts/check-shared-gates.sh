@@ -11,7 +11,7 @@ die() {
   echo "check-shared-gates: $1" >&2
   exit 1
 }
-. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-shared-gates: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with templatecentral:migrate" >&2; exit 2; }
+. "$(dirname "$0")/lib.sh" 2> /dev/null || { echo "check-shared-gates: scripts/lib.sh is missing or unreadable, so this gate cannot run; restore it with protostar:migrate" >&2; exit 2; }
 declare -F tc_lib_loaded > /dev/null || { echo "check-shared-gates: scripts/lib.sh is empty or incomplete" >&2; exit 2; }
 
 mode=${1:-}
@@ -70,8 +70,8 @@ ci_var() {
   done
   [ -n "$found" ] || { gates_var "$1"; return; }
   count=$(printf '%s' "$all" | count_lines)
-  [ "$count" -ne 0 ] || die "$1 is not declared in the CI file; restore the CI file from templatecentral"
-  [ "$count" -eq 1 ] || die "$1 is declared $count times in the CI file; keep exactly one declaration, restore the CI file from templatecentral"
+  [ "$count" -ne 0 ] || die "$1 is not declared in the CI file; restore the CI file from Protostar"
+  [ "$count" -eq 1 ] || die "$1 is declared $count times in the CI file; keep exactly one declaration, restore the CI file from Protostar"
   v=${all%%$'\n'*}
   [ "$files" != "$CI_ROOT_FILES" ] || ci_var_agrees "$v" "$@"
   printf '%s\n' "$v"
@@ -96,7 +96,7 @@ pick_base() {
   local name="" ratchet_out ratchet_rc
   # An edited, older lib.sh has no base_key: resolve_base may then drop a configured base. A rewritten base_key is not caught.
   if ! declare -F base_key > /dev/null && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
-    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (templatecentral:migrate)"
+    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (protostar:migrate)"
   fi
   name=$(resolve_base) || name=""
   if [ -z "$name" ]; then
@@ -119,7 +119,7 @@ pick_base() {
 case "$mode" in
   changelog)
     pick_base
-    [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with templatecentral:migrate"
+    [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with protostar:migrate"
     bash .claude/ci-gates.sh changelog "$branch"
     ;;
   coverage)
@@ -139,10 +139,10 @@ case "$mode" in
       exit 0
     fi
     # An adopted project must hold a line coverage floor in its own config; this runs before the first-push skip so a missing floor never passes silently.
-    [ -f scripts/set-coverage-floor.sh ] || die "scripts/set-coverage-floor.sh is missing; restore it with templatecentral:migrate"
+    [ -f scripts/set-coverage-floor.sh ] || die "scripts/set-coverage-floor.sh is missing; restore it with protostar:migrate"
     bash scripts/set-coverage-floor.sh --check || die "the coverage floor check failed (above); run: bash scripts/set-coverage-floor.sh"
     pick_base
-    [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with templatecentral:migrate"
+    [ -f .claude/ci-gates.sh ] || die ".claude/ci-gates.sh is missing; restore it with protostar:migrate"
     # With no CI file, nothing but .claude/ci-gates.sh holds the pin and floor, so it must match its recorded hash before it decides.
     check_ci_paths
     have_ci=""
@@ -158,12 +158,12 @@ case "$mode" in
     DIFF_COVER_OUTPUT="$out" bash .claude/ci-gates.sh diffcover "$branch"
     ;;
   duplication)
-    [ -f .jscpd.json ] || die ".jscpd.json is missing; restore it with templatecentral:migrate"
+    [ -f .jscpd.json ] || die ".jscpd.json is missing; restore it with protostar:migrate"
     # A baseline file with a duplication entry (recorded at adoption by gate-baseline.sh) turns the rule into "no file may hold more clones than recorded". The file is checked first: a corrupt, linked or non-v3 file, or a missing helper, is exit 2, never a pass. No file, or a valid one with no duplication entry, keeps the plain jscpd threshold run below.
     baselined=0
     if [ -e .claude/gate-baseline.txt ] || [ -L .claude/gate-baseline.txt ]; then
       if [ -L scripts/gate-baseline.sh ] || [ ! -s scripts/gate-baseline.sh ]; then
-        echo "check-shared-gates: .claude/gate-baseline.txt exists but scripts/gate-baseline.sh is missing, linked or empty; restore it with templatecentral:migrate" >&2
+        echo "check-shared-gates: .claude/gate-baseline.txt exists but scripts/gate-baseline.sh is missing, linked or empty; restore it with protostar:migrate" >&2
         exit 2
       fi
       bash scripts/gate-baseline.sh -C . validate >/dev/null || { echo "check-shared-gates: .claude/gate-baseline.txt is not a valid v3 baseline (above); fix it or record the baseline again" >&2; exit 2; }

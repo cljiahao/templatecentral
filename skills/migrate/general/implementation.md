@@ -1,10 +1,10 @@
 <!-- ref: migrate/general/implementation.md
      loaded-by: migrate/SKILL.md
-     prereq: Migration workflow. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Migration workflow. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 
 # Migrate or Adopt Project
 
-Goal: bring an existing project up to the templateCentral standard in one run: measure a baseline, seed the whole harness, prove it is live, and end with a comparison against the baseline. Detects the stack, asks the user once, then runs autonomously.
+Goal: bring an existing project up to the Protostar standard in one run: measure a baseline, seed the whole harness, prove it is live, and end with a comparison against the baseline. Detects the stack, asks the user once, then runs autonomously.
 
 **Phase files** (paths under `<skill-dir>/`; the kits load here so every chain stays within two `cat` hops, CONVENTIONS §2). `<variant-file>` is `harness-kit-ts.md` for nestjs / nextjs / vite-react, `harness-kit-fastapi.md` for fastapi.
 
@@ -30,14 +30,14 @@ Check `AGENTS.md` line 1 for a version marker (older projects: `<!-- templateCen
 
 **Baseline on every route that changes project files** (no marker, the seed or re-sync of a light adoption): after the user's yes and before the first write, run the Phase 3 A step 1 `--full` before-run; after the last write, run the Phase 3 A step 5 `--compare`. Phases 1–3 may be skipped, this step may not. The Phase 3 A step 1 before-run is this same run: take it once. A route that changes nothing takes none.
 
-**If a marker is present** → check whether `.claude/harness.json` exists. The two signals answer different questions: the marker says the project is a templateCentral project and names its stack; `.claude/harness.json` says the harness is seeded, so it alone decides between refresh and seed.
+**If a marker is present** → check whether `.claude/harness.json` exists. The two signals answer different questions: the marker says the project is a Protostar project and names its stack; `.claude/harness.json` says the harness is seeded, so it alone decides between refresh and seed.
 
 - **`.claude/harness.json` exists** → run the harness refresh first: load `general/harness-refresh.md` and follow it (dry run, confirm, apply, merge the `.protostar-new` files, and any older `.templatecentral-new` ones). When it is done, load and run **Phase 5** (5a–5c; offer 5d) for the source-level checks and the optional extras the refresh does not touch. A project that has `.claude/harness.json` never takes the Phase 1–4 path.
 
 - **`.claude/harness.json` does not exist** → a light adoption wrote the marker but never seeded
   the harness. Do **not** exit. Skip Phases 1–3 and present:
   ```
-  ℹ️ This project carries a templateCentral <version> marker but has no harness
+  ℹ️ This project carries a Protostar <version> marker but has no harness
      (.claude/harness.json is absent — it was adopted, not fully seeded).
 
   Seed the full harness now? It adds:
@@ -63,7 +63,7 @@ should be adopted first — frontend or backend? Please provide the subdirectory
 Re-run detection there; Phases 2 and 3 then work in that subdirectory, not the original working directory.
 
 If no signals found → tell the user: "Unsupported stack: no nestjs, nextjs, vite-react or fastapi project found in this directory.
-templateCentral adopts only those four (a Flask, Django or any other framework is not supported). Run this skill from the project directory, not a parent folder." Write nothing and exit.
+Protostar adopts only those four (a Flask, Django or any other framework is not supported). Run this skill from the project directory, not a parent folder." Write nothing and exit.
 
 If ambiguous (e.g. vite.config.ts without the React plugin) → ask the user to confirm the stack.
 
@@ -76,7 +76,7 @@ If ambiguous (e.g. vite.config.ts without the React plugin) → ask the user to 
 Do not proceed until the user responds. Write nothing into the project before the answer. Present exactly this message (substituting the detected stack name):
 
 ```
-⚠️ This project has no templateCentral marker.
+⚠️ This project has no Protostar marker.
 
 Detected stack: <stack>
 
@@ -96,7 +96,7 @@ B) Light adoption (fast)
    nothing else.
 
 C) Stop
-   Exit without changes. Run `templatecentral:scaffold` to start
+   Exit without changes. Run `protostar:scaffold` to start
    a fresh project, or proceed manually.
 
 Which would you prefer? (A+pass / A / B / C)

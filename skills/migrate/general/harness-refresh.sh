@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Harness refresh: bring the seeded harness files of a project up to the current templateCentral templates without losing local edits.
+# Harness refresh: bring the seeded harness files of a project up to the current Protostar templates without losing local edits.
 # Usage: harness-refresh.sh <project-dir> [--apply [--baseline <scratch-dir>]] [--baseline [--prune]] [--allow-dirty] [--stack <nestjs|nextjs|vite-react|fastapi>] [--route <scaffold|adopt>] [--keep <path>]
 # Known limits, by design: (1) with no node_modules the coverage floor of a TypeScript project is only a NOTE with the set-coverage-floor.sh command, because nothing can be measured; (2) tc-copy.sh TC_PART=manifest records version 0.0.0 and a partial status for a project with weakened or modified seeded files and no earlier manifest, since a modified file cannot claim the plugin version; (3) a stale .env.example name is listed, never deleted.
 # Default is a dry run: one line per file, nothing written. Classes:
@@ -17,7 +17,7 @@
 # every released version shipped (made by gen-pristine-hashes.sh). The project's own records (origin_hash in .claude/harness.json,
 # the copies under .claude/.harness-base/) prove nothing: regen-harness.sh and the re-baseline step rewrite them from the current
 # file. A file with no hash match, or no list, is MODIFIED; the script never guesses.
-# A file whose template carries a __TC_<NAME>__ placeholder is SAME, REPLACE (the project's text with the placeholder lines removed matches a masked row of the released list, or the whole file matches the row of a release that shipped it without a placeholder; the new template is written with the project's own values) or MODIFIED.
+# A file whose template carries a __TC_<NAME>__ placeholder is SAME, REPLACE (the project's text with the placeholder lines removed matches a masked row of the released list, or the whole file matches the row of a release that shipped it without a placeholder; the new template is written with the project's own values), REPLACE of single lines (only the template lines the project still holds under the old plugin name are rewritten) or MODIFIED.
 # A sidecar the refresh wrote is recorded in .claude/harness-reviewed.txt with the template's hash and the hash of your file at that moment. The file is settled (SAME) for that template only when the sidecar is gone AND your file changed since (you merged or edited it): a deleted sidecar with the file untouched is "not reviewed", so the notice stays. To keep your own file as it is against this template, run --keep <path> (after deleting the sidecar): it writes the row <template sha256><TAB><path><TAB>keep; a newer template has another hash and opens the file again.
 # --apply refuses a dirty git tree (or no git) unless --allow-dirty, so the change is one reviewable diff. It also refreshes the
 # records of the files it wrote, runs harness-live.sh, and with --baseline runs quality-baseline.sh before and after and compares.
@@ -31,7 +31,7 @@
 # lacks jscpd, adds it to devDependencies (that one write re-serialises package.json, keys sorted, once; a second --apply changes no byte). A manifest with no readable route (older than the field) is inferred from the evidence (docs/quality-baseline.md or .claude/gate-baseline.txt alone = adopt; scaffold is never inferred, a stack guide copy proves nothing) and otherwise fails closed, printing both commands: --apply exits 2 and writes nothing, and a dry run exits 1,
 # until --route names it; --apply then records it. A recorded route that --route contradicts is exit 2, and so is a manifest with more than one "route" key.
 # No manifest: --route adopt still runs the adopt part on --apply but nothing records the route; without --route no adopt part runs.
-# Renamed names (templatecentral to protostar). A refresh commit is judged by the gates already on the base branch, and gates of 8.x know only the old names,
+# Renamed names (old plugin name to protostar). A refresh commit is judged by the gates already on the base branch, and gates of 8.x know only the old names,
 # so an older project moves in two steps: (1) a manifest with only templatecentral_version gets protostar_version beside it, with the same value, and
 # line 1 of .claude/gate-baseline.txt stays; (2) once both keys carry a version of 9.0.0 or later, the first run that stamps a later version drops the
 # old key and renames that line. The same version run again changes neither. --apply also copies git config templatecentral.base to protostar.base and
@@ -90,7 +90,7 @@ if [ -z "$PROJ" ] || [ ! -d "$PROJ" ]; then die "usage: harness-refresh.sh <proj
 [ -z "$BASEDIR" ] || [ "$APPLY" -eq 1 ] || die "--baseline needs --apply"
 [ -z "$KEEP" ] || [ "$APPLY" -eq 0 ] || die "--keep is its own step: run it without --apply"
 [ "$PRUNE" -eq 0 ] || [ "$GB" -eq 1 ] || die "--prune needs --baseline (the bare form)"
-case "$STACK" in ''|nestjs|nextjs|vite-react|fastapi) ;; *) die "unsupported stack '$STACK': templateCentral supports nestjs, nextjs, vite-react and fastapi only; nothing was written" ;; esac
+case "$STACK" in ''|nestjs|nextjs|vite-react|fastapi) ;; *) die "unsupported stack '$STACK': Protostar supports nestjs, nextjs, vite-react and fastapi only; nothing was written" ;; esac
 case "$ROUTE_ARG" in ''|scaffold|adopt) ;; *) die "unknown route '$ROUTE_ARG' (scaffold or adopt)" ;; esac
 
 src=${BASH_SOURCE[0]:-$0}
@@ -136,7 +136,7 @@ if [ -z "$STACK" ]; then
   det=$(detect_stack)
   case "$det" in
     nextjs|vite-react|nestjs|fastapi) STACK=$det ;;
-    '') die "no stack detected, so this is an unsupported stack: templateCentral supports nestjs, nextjs, vite-react and fastapi only (a Flask, Django or any other framework is not adopted); nothing was written. Run in the project directory, or pass --stack <name> if the project really is one of the four" ;;
+    '') die "no stack detected, so this is an unsupported stack: Protostar supports nestjs, nextjs, vite-react and fastapi only (a Flask, Django or any other framework is not adopted); nothing was written. Run in the project directory, or pass --stack <name> if the project really is one of the four" ;;
     *) die "several stacks detected ($det); run in the project subdirectory or pass --stack" ;;
   esac
 fi
@@ -275,12 +275,29 @@ fill_placeholders() {
       }
     }' "$1" "$2" >"$3"
 }
-# filled_only <template> <project file>: every template line that holds no __TC_ token and no [Fill in: ...] marker is in the project file, in the template's order, whole. The project then only filled in the marked lines or added lines of its own; a template line it reworded or dropped, or one a newer template added, fails this and the file stays MODIFIED.
+# filled_only <template> <project file> [out]: every template line that holds no __TC_ token and no [Fill in: ...] marker is in the project file, in the template's order, whole. The project then only filled in the marked lines or added lines of its own; a template line it reworded or dropped, or one a newer template added, fails this (status 1) and the file stays MODIFIED.
+# A line also counts in its spelling from before the plugin was renamed. Those two replacements are the whole list: the file is the owner's document, so nothing else in it may change.
+# Status 0: every line matched as it is. Status 3: some matched in the old spelling, and out (when given) is the project's own file with only those lines as the template has them; CR line ends and a missing final newline are kept.
 filled_only() {
-  awk '
-    NR == FNR { if (index($0, "__TC_") == 0 && index($0, "[Fill in") == 0) t[++nt] = $0; next }
-    { if (i < nt && $0 == t[i + 1]) i++ }
-    END { exit !(nt > 0 && i == nt) }' "$1" "$2"
+  local nl=1
+  [ -z "$(tail -c 1 "$2")" ] || nl=0
+  # was: the plugin's earlier name, read from the owner's file and never written.
+  LC_ALL=C awk -v was=templatecentral -v nl="$nl" -v out="${3:-}" '
+    function old(s, a, b) { if (a) gsub(/protostar:/, was ":", s); if (b) gsub(/Protostar/, "templateCentral", s); return s }
+    NR == FNR { sub(/\r$/, ""); if (index($0, "__TC_") == 0 && index($0, "[Fill in") == 0) t[++nt] = $0; next }
+    {
+      p[++np] = $0; q = $0; cr = sub(/\r$/, "", q) ? "\r" : ""
+      if (i >= nt) next
+      w = t[i + 1]
+      if (q == w) i++
+      else if (q == old(w, 1, 0) || q == old(w, 0, 1) || q == old(w, 1, 1)) { i++; p[np] = w cr; n++ }
+    }
+    END {
+      if (nt == 0 || i < nt) exit 1
+      if (!n) exit 0
+      if (out != "") for (j = 1; j <= np; j++) printf "%s%s", p[j], (j < np || nl ? "\n" : "") > out
+      exit 3
+    }' "$1" "$2"
 }
 # reviewed_ok <rel> <template file>: the project settled this file against exactly this template: the refresh wrote its sidecar for this template version (.claude/harness-reviewed.txt), the sidecar is gone now, and the project file differs from what it was when the sidecar was written (a missing sidecar alone is not a review).
 RV=.claude/harness-reviewed.txt
@@ -373,8 +390,15 @@ while IFS="$TAB" read -r tree rel mode ph; do
       elif [ -n "$phl" ] && pv=$(pristine_version "$dest" "$(sha "$P/$dest")") && fill_placeholders "$srcf" "$P/$dest" "$gf"; then
         add REPLACE "$dest" "$gf" "$mode" "identical to the file released in $pv; your placeholder values are kept"
       elif reviewed_ok "$dest" "$srcf"; then add SAME "$dest" "$srcf" "$mode" "placeholder file; settled by you against this template"
-      elif filled_only "$srcf" "$P/$dest"; then add SAME "$dest" "$srcf" "$mode" "placeholder file; you filled in its [Fill in:] lines"
-      else add MODIFIED "$dest" "$srcf" "$mode" "placeholder file; project text differs"; fi
+      else
+        filled_only "$srcf" "$P/$dest" "$gf"
+        case $? in
+          0) add SAME "$dest" "$srcf" "$mode" "placeholder file; you filled in its [Fill in:] lines" ;;
+          3) printf '%s\t%s\n' "$dest" "$srcf" >>"$RESD/tplmap"
+             add REPLACE "$dest" "$gf" "$(mode_of "$P/$dest")" "placeholder file; only its lines under the old plugin name are rewritten" ;;
+          *) add MODIFIED "$dest" "$srcf" "$mode" "placeholder file; project text differs" ;;
+        esac
+      fi
     fi
     continue
   fi
@@ -942,6 +966,11 @@ still_proven() {
     "unedited release text"*)
       tpl=$(awk -F "$TAB" -v p="$path" '$1 == p { print $2; exit }' "$RESD/tplmap")
       [ -n "$tpl" ] && pristine_masked_version "$path" "$(masked_sha "$(grep -n '__TC_' "$tpl" | cut -d: -f1 | tr '\n' ' ')" "$P/$path")" >/dev/null ;;
+    *"under the old plugin name"*)
+      tpl=$(awk -F "$TAB" -v p="$path" '$1 == p { print $2; exit }' "$RESD/tplmap")
+      [ -n "$tpl" ] || return 1
+      filled_only "$tpl" "$P/$path" "$RESD/again"
+      [ $? = 3 ] && cmp -s -- "$RESD/again" "$srcf" ;;
     *) pristine_version "$path" "$(sha "$P/$path")" >/dev/null ;;
   esac
 }

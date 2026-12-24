@@ -1,6 +1,6 @@
 <!-- ref: add/error-handling/vite-react.md
      loaded-by: add/SKILL.md
-     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Vite + React — Error Handling
 
 **1. Error Boundary (Already Wired by the Scaffold — No Changes Required)**

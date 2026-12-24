@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/rename-keys.test.sh — the three names written into users' projects that move from templatecentral to protostar: the manifest version key, git config <name>.base and line 1 of .claude/gate-baseline.txt.
+# scripts/rename-keys.test.sh — the three names written into users' projects that move to protostar: the manifest version key, git config <name>.base and line 1 of .claude/gate-baseline.txt.
 # Usage: bash scripts/rename-keys.test.sh   (needs the v8.1.0 tag: git fetch --tags)
 # Threat model: a project change that weakens a gate by using the two names against each other. Probe numbers follow the probe list in the PR body.
 set -uo pipefail

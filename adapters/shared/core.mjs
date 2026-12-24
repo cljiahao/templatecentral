@@ -401,13 +401,13 @@ export async function judge(input, env) {
   } else {
     reason = `unknown guard input kind ${JSON.stringify(i.kind)}; refusing to guess.`;
   }
-  return { block: reason !== null, reason: reason || "", message: reason ? `[templatecentral] BLOCKED: ${reason}` : "" };
+  return { block: reason !== null, reason: reason || "", message: reason ? `[protostar] BLOCKED: ${reason}` : "" };
 }
 
 // A core failure must never allow: the result of a throw is a block.
 export function failClosed(err) {
   const reason = `the guard failed internally (${err && err.message ? err.message : String(err)}); refusing to guess.`;
-  return { block: true, reason, message: `[templatecentral] BLOCKED: ${reason}` };
+  return { block: true, reason, message: `[protostar] BLOCKED: ${reason}` };
 }
 export async function judgeSafe(input, env) {
   try { return await judge(input, env); } catch (e) { return failClosed(e); }

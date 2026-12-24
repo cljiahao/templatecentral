@@ -1,14 +1,14 @@
 <!-- ref: standards/full-stack-pairing/implementation.md
      loaded-by: standards/SKILL.md
-     prereq: Multi-stack pairing workflow. Do not invoke this file directly — it is loaded at runtime by the templatecentral:standards skill. -->
+     prereq: Multi-stack pairing workflow. Do not invoke this file directly — it is loaded at runtime by the protostar:standards skill. -->
 
 # Full-Stack Pairing Guide
 
-Connect a templateCentral frontend to a templateCentral backend through a same-origin proxy.
+Connect a Protostar frontend to a Protostar backend through a same-origin proxy.
 
 ## Inputs
 
-Scan the current directory and its immediate subdirectories for `AGENTS.md` files whose line 1 is a `<!-- protostar: <stack>@` (older: `<!-- templateCentral:`) marker; the stack says which is frontend and backend. Ask only if either side has zero or several candidates. A side without the marker is not a templateCentral project: run `templatecentral:migrate`, and if it is still absent, exit without generating files.
+Scan the current directory and its immediate subdirectories for `AGENTS.md` files whose line 1 is a `<!-- protostar: <stack>@` (older: `<!-- templateCentral:`) marker; the stack says which is frontend and backend. Ask only if either side has zero or several candidates. A side without the marker is not a Protostar project: run `protostar:migrate`, and if it is still absent, exit without generating files.
 
 ## Supported Pairings
 
@@ -69,7 +69,7 @@ Both templates ship an abstract `FetchClient` whose `request()` is `protected` �
 
 #### Vite + React
 
-`ApiClient` is the **one** backend client class in the SPA — this is its only definition. Feature services extend it (`templatecentral:add (feature)`); `templatecentral:add (auth)` adds cookie `credentials` + `X-CSRF-Token` on non-GET, so every subclass inherits browser auth.
+`ApiClient` is the **one** backend client class in the SPA — this is its only definition. Feature services extend it (`protostar:add (feature)`); `protostar:add (auth)` adds cookie `credentials` + `X-CSRF-Token` on non-GET, so every subclass inherits browser auth.
 
 Copy `<skill-dir>/full-stack-pairing/template/vite-react/src/lib/clients/api-client.ts` to `src/lib/clients/api-client.ts`.
 

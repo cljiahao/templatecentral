@@ -1,6 +1,6 @@
 <!-- ref: migrate/database/nextjs.md
      loaded-by: migrate/SKILL.md
-     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the templatecentral:migrate skill. -->
+     prereq: Stack = nextjs. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 ## Next.js Database Migration
 
 Load `<skill-dir>/database/drizzle-to-kysely.md` first: it holds the shared steps (1, 5 types, 8 migration body, 9 translation table, 10 env block, After Writing Code).

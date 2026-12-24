@@ -14,5 +14,5 @@ def login_user(email: str, password: str) -> str:
     """Authenticates a user and returns a JWT; the lookup arrives with the database capability."""
     raise HTTPException(
         status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Database integration required. Run `templatecentral:add` (database) to complete auth.",
+        detail="Database integration required. Run `protostar:add` (database) to complete auth.",
     )

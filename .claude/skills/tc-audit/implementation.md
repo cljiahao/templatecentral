@@ -105,15 +105,15 @@ If the audit surfaced a new class of issue, make it recur-proof:
 ## Step 6 — Repo harness and docs
 
 ```bash
-head -1 AGENTS.md | grep -q 'templateCentral: plugin@' && echo OK || echo "FAIL: AGENTS.md marker"
+head -1 AGENTS.md | grep -q 'protostar: plugin@' && echo OK || echo "FAIL: AGENTS.md marker"
 grep -q '^@AGENTS.md' CLAUDE.md && echo OK || echo "FAIL: CLAUDE.md"
 for f in .claude/settings.json .claude/harness.json; do [ -f "$f" ] && echo "OK: $f" || echo "FAIL: $f missing"; done
 bash scripts/validate-manifest.sh
 ```
 
-Markers: the AGENTS.md line-1 `@X.Y.Z` is a migration schema floor pinned at `HARNESS_SCHEMA_VERSION` in `lint-skills.sh`; never bump it on a normal release. `templatecentral_version` tracks `.claude-plugin/plugin.json`.
+Markers: the AGENTS.md line-1 `@X.Y.Z` is a migration schema floor pinned at `HARNESS_SCHEMA_VERSION` in `lint-skills.sh`; never bump it on a normal release. `protostar_version` tracks `.claude-plugin/plugin.json`.
 
-Run `bash scripts/check-doc-sync.sh` (README skill count, `templatecentral:*` references in `EXAMPLES.md`, `AGENTS.md` capability row against `skills/add/`). Versions (README badge, plugin.json, harness.json) are covered by `validate-manifest.sh` above. Read `CONTRIBUTING.md`, `FUTURE.md` and `SECURITY.md` only if the diff touched them, and draft replacements for stale spans for the user to approve.
+Run `bash scripts/check-doc-sync.sh` (README skill count, `protostar:*` references in `EXAMPLES.md`, `AGENTS.md` capability row against `skills/add/`). Versions (README badge, plugin.json, harness.json) are covered by `validate-manifest.sh` above. Read `CONTRIBUTING.md`, `FUTURE.md` and `SECURITY.md` only if the diff touched them, and draft replacements for stale spans for the user to approve.
 
 ---
 

@@ -1,6 +1,6 @@
 <!-- ref: add/integration/vite-react.md
      loaded-by: add/SKILL.md
-     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = vite-react. Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Vite + React
 
 ### Architecture
@@ -94,7 +94,7 @@ export const ENV = {
 
 #### 5. Consume via React Query Hook
 
-Create the consumer feature first (`templatecentral:add (feature)`, e.g. `repos`), then add the hook:
+Create the consumer feature first (`protostar:add (feature)`, e.g. `repos`), then add the hook:
 
 ```ts
 // src/features/repos/hooks/use-repos.query.ts

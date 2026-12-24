@@ -29,7 +29,7 @@ function toInput(p) {
 async function run(raw, opts) {
   let p;
   try { p = JSON.parse(raw || "{}"); } catch { p = null; }
-  if (!p || typeof p !== "object" || Array.isArray(p)) return { code: 2, stdout: "", stderr: "[templatecentral] BLOCKED: hook payload is not valid JSON; refusing to guess.\n" };
+  if (!p || typeof p !== "object" || Array.isArray(p)) return { code: 2, stdout: "", stderr: "[protostar] BLOCKED: hook payload is not valid JSON; refusing to guess.\n" };
   let r;
   try {
     const input = toInput(p);

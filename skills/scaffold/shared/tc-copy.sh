@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tc-copy.sh — the one script that copies templateCentral's template trees into a project.
+# tc-copy.sh — the one script that copies Protostar's template trees into a project.
 #
 # Usage: TC_STACK=<stack> TC_PART=<part> [TC_CI=<host>] bash tc-copy.sh <target>
 #        TC_PART=leaf TC_LEAF=<add|migrate>/<path/to/leaf-stem> [TC_TREE=<tree>] bash tc-copy.sh <target>
@@ -376,7 +376,7 @@ TC_LIST
   exit 0
 fi
 if [ "$PART" = adopt ]; then
-  # Adopt: add what a project built without templateCentral lacks, one missing line at a time, never touching a line it has.
+  # Adopt: add what a project built without Protostar lacks, one missing line at a time, never touching a line it has.
   WHAT="adopt the harness"
   [ -d "$TGT" ] || stop "$TGT is not a directory"
   [ -f "$SK/template/.gitignore" ] || stop "$SK/template/.gitignore is missing"
@@ -411,7 +411,7 @@ if [ "$PART" = adopt ]; then
     if [ -s "$dest" ] && [ "$(tail -c 1 "$dest" | wc -l)" -eq 0 ]; then
       if [ "$(tail -c 1 "$dest" | tr -d '\r' | wc -c)" -eq 0 ]; then printf '%s' "$NL" >> "$dest" || stop "cannot write $dest"; else printf '%s' "$eol" >> "$dest" || stop "cannot write $dest"; fi
     fi
-    { printf '# Added by templateCentral: %s%s' "${am_note:-files the harness gates write}" "$eol"; printf '%s' "$added" | while IFS= read -r l; do printf '%s%s' "$l" "$eol"; done; } >> "$dest" || stop "cannot write $dest"
+    { printf '# Added by Protostar: %s%s' "${am_note:-files the harness gates write}" "$eol"; printf '%s' "$added" | while IFS= read -r l; do printf '%s%s' "$l" "$eol"; done; } >> "$dest" || stop "cannot write $dest"
     printf 'Appended to %s:\n%s' "$dest" "$added"
   }
   gi_common=".agents${NL}.claude/skill-usage.log${NL}diff-cover.txt${NL}sbom.json"

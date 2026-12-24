@@ -34,7 +34,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 baseline_file=.claude/test-count.txt
-[ -f .claude/harness.json ] || die ".claude/harness.json is missing, so the stack is unknown. Run from the project root, or restore it with the harness refresh (templatecentral:migrate)."
+[ -f .claude/harness.json ] || die ".claude/harness.json is missing, so the stack is unknown. Run from the project root, or restore it with the harness refresh (protostar:migrate)."
 stack=$(sed -n '/^  "stack"[[:space:]]*:/{s/^  "stack"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p;q;}' .claude/harness.json) || die "cannot read .claude/harness.json"
 case "$stack" in
   nextjs | vite-react | nestjs) runner=vitest ;;
@@ -67,7 +67,7 @@ base_rev_list() {
   target=${target#refs/heads/}
   # An edited, older lib.sh has no base_key: resolve_base may then drop a configured base. A rewritten base_key is not caught.
   if [ -z "$target" ] && ! (. scripts/lib.sh && declare -F base_key) > /dev/null 2>&1 && { git config --local --get protostar.base || git config --local --get templatecentral.base; } > /dev/null 2>&1; then
-    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (templatecentral:migrate)"
+    die "scripts/lib.sh has no base_key, so the base set in git config (protostar.base or templatecentral.base) may be ignored: take the current scripts/lib.sh (protostar:migrate)"
   fi
   if [ -n "$target" ]; then
     git rev-parse --verify --quiet "refs/remotes/origin/$target^{commit}" > /dev/null || die "no tests, and origin/$target is not here: fetch full history (fetch-depth 0)."

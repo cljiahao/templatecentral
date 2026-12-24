@@ -1,9 +1,9 @@
 <!-- ref: add/database/python/pymongo-async-auth.md
      loaded-by: add/database/python.md → add/SKILL.md
-     prereq: Stack = FastAPI, DB = MongoDB via PyMongo async, auth stubs from templatecentral:add (auth) present (`src/api/services/auth_service.py` exists). Loaded alongside pymongo-async.md (M4 `User`, M5 `UserRepository`, the M6 lifespan that creates the unique email index must exist). Do not invoke this file directly — it is loaded at runtime by the templatecentral:add skill. -->
+     prereq: Stack = FastAPI, DB = MongoDB via PyMongo async, auth stubs from protostar:add (auth) present (`src/api/services/auth_service.py` exists). Loaded alongside pymongo-async.md (M4 `User`, M5 `UserRepository`, the M6 lifespan that creates the unique email index must exist). Do not invoke this file directly — it is loaded at runtime by the protostar:add skill. -->
 ## Completing Auth Integration (PyMongo)
 
-> Replaces the 501 stubs from `templatecentral:add` (auth), reusing `pymongo-async.md`'s `User` (M4), `UserRepository` (M5) and unique email index (M6).
+> Replaces the 501 stubs from `protostar:add` (auth), reusing `pymongo-async.md`'s `User` (M4), `UserRepository` (M5) and unique email index (M6).
 
 ### Step A — Replace stubs in `src/api/services/auth_service.py`
 

@@ -1,6 +1,6 @@
 ---
-name: templatecentral:standards
-description: Use when reviewing code quality, naming conventions, validation patterns, drift, or full-stack type contracts in a templateCentral project.
+name: protostar:standards
+description: Use when reviewing code quality, naming conventions, validation patterns, drift, or full-stack type contracts in a Protostar project.
 ---
 
 **Step 1** — From `AGENTS.md` and the request, identify the operation and stack.
