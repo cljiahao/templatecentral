@@ -192,8 +192,6 @@ jobs:
         run: bash scripts/pristine-history.test.sh
       - name: Renamed project keys tests
         run: bash scripts/rename-keys.test.sh
-      - name: Renamed marker tests
-        run: bash scripts/rename-markers.test.sh
 
   harness-refresh-toolchain-tests:
     name: Harness refresh toolchain tests
@@ -210,6 +208,8 @@ jobs:
           fetch-tags: true
       - name: Harness refresh toolchain tests
         run: bash scripts/harness-refresh-toolchain.test.sh
+      - name: Renamed marker tests
+        run: bash scripts/rename-markers.test.sh
 
   seeded-boundaries-nextjs:
     name: Import-boundary gate tests, nextjs

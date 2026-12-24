@@ -183,7 +183,7 @@ for s in $STACKS; do
 
   # (a) old tail without markers: recognised as templateCentral's, wrapped and trimmed to the lean tail
   n="$T/$s-nomark"; seed "$n" "$s" || continue; oldformat "$n" "$s"
-  awk -v bm="$BM" -v em="$EM" '$0 != bm && $0 != em' "$n/AGENTS.md" > "$n/AGENTS.new" && mv "$n/AGENTS.new" "$n/AGENTS.md"; rerecord "$n"
+  awk -v bm="$OBM" -v em="$OEM" '$0 != bm && $0 != em' "$n/AGENTS.md" > "$n/AGENTS.new" && mv "$n/AGENTS.new" "$n/AGENTS.md"; rerecord "$n"
   out=$(bash "$TRIM" "$n" 2>&1)
   check 0 "$(grep -c '^## Skills$' "$n/AGENTS.md")" "$s nomark: Skills section still removed"
   check 0 "$(grep -c '^## Git Workflow' "$n/AGENTS.md")" "$s nomark: unmarked old tail replaced"
@@ -392,7 +392,7 @@ done
 # wrap mode: project lines after the last seeded line of the old tail move up under their heading
 for s in nextjs fastapi; do
   w="$T/minor-wrap-$s"; seed "$w" "$s" || continue; oldformat "$w" "$s"
-  awk -v bm="$BM" -v em="$EM" '$0 != bm && $0 != em' "$w/AGENTS.md" > "$w/AGENTS.new" && mv "$w/AGENTS.new" "$w/AGENTS.md"
+  awk -v bm="$OBM" -v em="$OEM" '$0 != bm && $0 != em' "$w/AGENTS.md" > "$w/AGENTS.new" && mv "$w/AGENTS.new" "$w/AGENTS.md"
   printf '\nTrailing project rule: tag every release.\n' >> "$w/AGENTS.md"; rerecord "$w"
   out=$(bash "$TRIM" "$w" 2>&1)
   check 1 "$(grep -c '^Trailing project rule: tag every release.$' "$w/AGENTS.md")" "$s wrap trailing: line kept once ($out)"
@@ -404,7 +404,7 @@ done
 # a seeded heading whose section holds only project lines stays in place, heading and lines, above the block; a seeded heading that also holds seeded lines moves its project lines to the notes section
 for s in nextjs fastapi; do
   w="$T/minor-inplace-$s"; seed "$w" "$s" || continue; oldformat "$w" "$s"
-  awk -v bm="$BM" -v em="$EM" '$0 != bm && $0 != em' "$w/AGENTS.md" > "$w/AGENTS.new" && mv "$w/AGENTS.new" "$w/AGENTS.md"
+  awk -v bm="$OBM" -v em="$OEM" '$0 != bm && $0 != em' "$w/AGENTS.md" > "$w/AGENTS.new" && mv "$w/AGENTS.new" "$w/AGENTS.md"
   # ## Security: drop every line under it, put two project lines there; ## Git Workflow keeps its seeded lines and gains one project line
   awk '
     /^## / { sec = ($0 == "## Security"); if (sec) { print; print ""; print "Own rule A: review every dependency bump by hand."; print "Own rule B: no direct pushes to the release branch."; print ""; next } }
@@ -581,7 +581,7 @@ while IFS='|' read -r name stack skills keep; do
     check 1 "$(grep -cxF -- "$hd" "$r/AGENTS.md" | awk '{print ($1 <= 1) ? 1 : 0}')" "real $name: '$hd' at most once"
     check 0 "$(sed -n "/^$BM\$/,/^$EM\$/p" "$r/AGENTS.md" | grep -cxF -- "$hd")" "real $name: '$hd' not inside the managed block"
   done
-  check "$mk" "$(head -n 1 "$r/AGENTS.md")" "real $name: marker not lowered"
+  check "${mk/templateCentral/protostar}" "$(head -n 1 "$r/AGENTS.md")" "real $name: marker renamed, not lowered"
   check "$(sed -n "/^$BM\$/,/^$EM\$/p" "$fresh/AGENTS.md" | sha256sum | cut -d' ' -f1)" "$(sed -n "/^$BM\$/,/^$EM\$/p" "$r/AGENTS.md" | sha256sum | cut -d' ' -f1)" "real $name: managed block equals a fresh scaffold's"
   # the seeded part: the whole file when it fits, else the figure the NOTE gives
   total=$(wc -c < "$r/AGENTS.md" | tr -d ' ')
@@ -600,7 +600,7 @@ while IFS='|' read -r name stack skills keep; do
   sed -i.bak "1s/@[0-9.]*/@6.1.0/" "$r/AGENTS.md" && rm -f "$r/AGENTS.md.bak"; rerecord "$r"
   out=$(bash "$TRIM" "$r" 2>&1)
   check "<!-- protostar: $stack@6.1.0 -->" "$(head -n 1 "$r/AGENTS.md")" "real $name: a marker above the floor is not lowered ($out)"
-  check 0 "$(grep -c '^updated  AGENTS.md line 1' <<< "$out")" "real $name: no marker update reported above the floor"
+  check 1 "$(grep -c "^updated  AGENTS.md line 1: .* -> <!-- protostar: $stack@6.1.0 -->" <<< "$out")" "real $name: the update above the floor only renames"
 done <<< "$REAL"
 
 # a prettier-formatted seeded Skills section (columns re-aligned, wrapped) still counts as templateCentral's text
