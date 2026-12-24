@@ -10,7 +10,8 @@
 #   GONE     recorded as seeded in .claude/harness.json but no longer in the templates (report only, never deleted)
 #   STALE    a file an older release seeded under a name the templates no longer use (superseded-seeded.txt), byte-identical to a shipped one:
 #            removed on --apply, and only when the replacement is in place and no settings file still names it
-#   SHADOW   the same name, kept: other content, a symlink, unreadable, still named in a settings file, or the replacement is not in place;
+#   SHADOW   the same name, kept: other content, a symlink, unreadable, still named in a settings file (an Azure steps template: in a
+#            pipeline file), or the replacement is not in place;
 #            a human step is printed and the run exits 1
 # Proof of "unmodified": the file's sha256 is on pristine-hashes.txt (beside this script) for that path, the hashes of the files
 # every released version shipped (made by gen-pristine-hashes.sh). The project's own records (origin_hash in .claude/harness.json,
@@ -38,6 +39,9 @@
 # Toolchain part: every --apply also runs refresh-toolchain.sh (lefthook, prettier, knip declared; minimumReleaseAge and lefthook allowBuilds; the eslint
 # ignore for the seeded scripts; fastapi ruff and pyright excludes), Next.js also ships check-route-logging.mjs, and a non-adopt route whose complexity
 # rule, knip.jsonc, jscpd or lefthook is missing runs the adopt part too. See harness-refresh.md.
+# An Azure steps template counts as used when any part of a line of a .yml or .yaml file in the repository, outside a comment, holds its file name.
+# Documented limits: whether any pipeline runs the files is not checked, so a pipeline kept outside the repository, or a file name built from a variable,
+# is not seen. A comment starts at " #" even inside a quoted string, so a file name after it on that line is not seen.
 # Exit 0 when nothing needs the user, 1 when a file is MODIFIED or a check failed, 2 on a usage error or refusal. No secret or .env file is read.
 # Needs bash 3.2+, cmp, awk; git for the dirty-tree check.
 set -u
@@ -392,9 +396,37 @@ done <<TC_PLAN
 $plan
 TC_PLAN
 
-# stale_wired <rel>: succeeds when a settings file of the project names the file's basename, or cannot be read (fail closed).
+# pipeline_wired <rel> <plan|disk>: succeeds when a line of a pipeline file still names the Azure steps template <rel>, or a pipeline
+# file cannot be read (fail closed); WIRED_AT then says where. The whole repository is read, because a pipeline above the project folder can include it.
+# "plan" skips an azure-pipelines.yml that this refresh is about to rewrite; "disk" reads every file as it now is. A settled (--keep) pipeline is read in both.
+pipeline_wired() {
+  local b=${1##*/} top f y d hit ycls=
+  [ "$2" != plan ] || ycls=$(awk -F "$TAB" '$2 == "azure-pipelines.yml" { print $1; exit }' "$RES")
+  top=$(git -C "$P" rev-parse --show-toplevel 2>/dev/null) || top=
+  while IFS= read -r -d '' y; do
+    case "/$y" in */.claude/.harness-base/*) continue ;; esac
+    if [ -n "$top" ]; then f=$top/$y; else f=$P/$y; fi
+    case "$f:$ycls" in "$P/azure-pipelines.yml:REPLACE" | "$P/azure-pipelines.yml:ADD") continue ;; esac
+    [ -e "$f" ] || continue
+    if [ ! -f "$f" ] || [ ! -r "$f" ]; then WIRED_AT="${f#"$P"/} cannot be read"; return 0; fi
+    d=${f%/*}
+    hit=$(B=$b OWN=$([ "$d" != "$P" ] && [ -f "$d/azure-pipelines/$b" ] && echo 1) awk '
+      { line = $0; sub(/\r$/, "", line); if (line ~ /^[[:space:]]*#/) next; sub(/[[:space:]]#.*/, "", line) }
+      !index(line, ENVIRON["B"]) { next }
+      # A sibling project that names its own copy, relative to its own pipeline, does not use this one.
+      ENVIRON["OWN"] == "1" { v = line; sub(/^.*template["\047]?[[:space:]]*:/, "", v); gsub(/["\047[:space:]]/, "", v); if (v == "azure-pipelines/" ENVIRON["B"]) next }
+      { sub(/^[[:space:]]+/, "", line); print "line " NR " (" line ")"; exit }
+    ' "$f") || { WIRED_AT="${f#"$P"/} cannot be read"; return 0; }
+    if [ -n "$hit" ]; then WIRED_AT="${f#"$P"/} $hit"; return 0; fi
+  done < <(if [ -n "$top" ]; then git -C "$top" ls-files -z --cached --others --exclude-standard -- '*.yml' '*.yaml'
+           else cd "$P" && find . \( -name .git -o -name node_modules -o -name .venv \) -prune -o \( -name '*.yml' -o -name '*.yaml' \) -print0; fi)
+  return 1
+}
+# stale_wired <rel> [plan|disk]: succeeds when the project still uses the file: a settings file names its basename or cannot be read (fail closed), or, for
+# an Azure steps template, pipeline_wired.
 stale_wired() {
   local b=${1##*/} f
+  case "$1" in azure-pipelines/*) pipeline_wired "$1" "${2:-disk}" && return 0 ;; esac
   for f in "$P/.claude/settings.json" "$P/.claude/settings.local.json"; do
     [ -e "$f" ] || [ -L "$f" ] || continue
     if [ ! -f "$f" ] || [ ! -r "$f" ]; then return 0; fi
@@ -441,11 +473,16 @@ if [ -s "$SUPERSEDED" ]; then
     origin_ok=0
     if [ "$new" = "-" ] && printf '%s\n' "$records" | grep -qxF -- "$h $old"; then origin_ok=1; fi
     if [ "$origin_ok" -eq 0 ] && ! awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED"; then
+      case "$old" in azure-pipelines/*) add SHADOW "$old" - - "it holds your own changes, so it is kept; move them into $new, change ${old##*/} to ${new##*/} on every pipeline line that names it, delete $old, then run the refresh again"; continue ;; esac
       add SHADOW "$old" - - "its content is not any file a release shipped, so it is project content and is kept; if it holds your own checks, move them into a .claude/hooks/local/ script, then delete it and any settings entry that names it, then run the refresh again; if it is a stale copy, delete it yourself"
       continue
     fi
     case "$ncls" in SAME | REPLACE | ADD) ;; *) add SHADOW "$old" - - "a shipped file, but $new is not in place yet; merge $new first, then run the refresh again"; continue ;; esac
-    if { [ "$new" = "-" ] && retired_wired "$old"; } || { [ "$new" != "-" ] && stale_wired "$old"; }; then add SHADOW "$old" - - "a shipped file that a settings file still runs (or could not be read); merge .claude/settings.json with harness-merge.sh, delete the hook entry that names ${old##*/}, then run the refresh again"; continue; fi
+    WIRED_AT=
+    if { [ "$new" = "-" ] && retired_wired "$old"; } || { [ "$new" != "-" ] && stale_wired "$old" plan; }; then
+      if [ -n "$WIRED_AT" ]; then add SHADOW "$old" - - "a shipped file that a pipeline still names: $WIRED_AT; change the file name on that line to ${new##*/} and keep the rest of the path, then run the refresh again"; continue; fi
+      add SHADOW "$old" - - "a shipped file that a settings file still runs (or could not be read); merge .claude/settings.json with harness-merge.sh, delete the hook entry that names ${old##*/}, then run the refresh again"; continue
+    fi
     if [ "$new" = "-" ]; then add STALE "$old" - - "identical to the file released in ${vers:-an older version}; no longer shipped"
     else add STALE "$old" "$nsrc" "$new" "identical to the file released in ${vers:-an older version}; replaced by $new"; fi
   done <<TC_SUP
@@ -854,7 +891,7 @@ GONEF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-gone.XXXXXX") || die "cannot create a t
 KEPTF=$(mktemp "${TMPDIR:-/tmp}/hrefresh-kept.XXXXXX") || die "cannot create a temp file"
 if [ "$CI_EXTERNAL" -eq 1 ]; then
   # External CI: the CI paths the records still name but the project does not hold are dropped, so verify-harness.sh does not report them missing.
-  for cip in .github/workflows/ci.yml .github/dependabot.yml azure-pipelines/templatecentral-gates.yml azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml azure-pipelines.yml; do
+  for cip in .github/workflows/ci.yml .github/dependabot.yml azure-pipelines/protostar-gates.yml azure-pipelines/protostar-code-gates.yml azure-pipelines/protostar-test-gates.yml azure-pipelines/templatecentral-gates.yml azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml azure-pipelines.yml; do
     [ -e "$P/$cip" ] || [ -L "$P/$cip" ] || { [ -f "$HJ" ] && grep -qF "\"$cip\"" "$HJ" && echo "$cip" >>"$GONEF"; }
   done
 fi

@@ -435,7 +435,7 @@ for combo in $COMBOS; do
   tgt="$T/copy-$v-$h"; mkdir -p "$tgt"
   out=$(run_copy "$tgt" "$v" "$h"); ec=$?
   check 0 "$ec" "copy_keeps_dotfiles[$combo]: copy exits 0 ($out)"
-  ci_file=.github/workflows/ci.yml; [[ $h == azure ]] && ci_file="azure-pipelines/templatecentral-gates.yml azure-pipelines.yml"
+  ci_file=.github/workflows/ci.yml; [[ $h == azure ]] && ci_file="azure-pipelines/protostar-gates.yml azure-pipelines.yml"
   want=".claude/ci-gates.sh .claude/comment-hygiene-patterns.txt .claude/hooks/session-context.sh .claude/hooks/skill-usage-log.sh .claude/hooks/protect-files.sh .claude/verify-harness.sh .claude/regen-harness.sh .gitleaks.toml .lefthook/commit-msg.sh scripts/check-docs.sh scripts/check-supply-chain.sh scripts/check-workflows.sh scripts/check-env-example.sh scripts/check-dockerfile.sh scripts/check-workarounds.sh scripts/scan-secrets.sh .claude/registry-hosts.txt .claude/release-age-exclude.txt scripts/check-licences.sh scripts/generate-sbom.sh scripts/check-change-size.sh scripts/check-red-on-base.sh scripts/check-shared-gates.sh scripts/check-affected-tests.sh scripts/run-verify.sh scripts/set-coverage-floor.sh scripts/check-bundle-size.sh scripts/smoke.sh scripts/check-comments.sh scripts/check-comments.mjs scripts/check-comments.py scripts/check-duplicate-tests.sh scripts/duplicate-tests-ts.mjs scripts/assertless_tests_py.py scripts/check-exclude-reasons.sh scripts/py-env.py .claude/allowed-licences.txt .claude/licence-exceptions.txt .claude/change-size-exclude.txt .claude/bundle-budget.txt lefthook.yml $ci_file"
   # Language helpers ship per stack: drop the other language's helpers from the expected set.
   case "$v" in
@@ -471,12 +471,12 @@ check names "$r" "copy_refuses_existing_path: names every clashing path"
 check "mine" "$(cat "$tgt/.gitleaks.toml")" "copy_refuses_existing_path: existing file untouched"
 check "$before" "$(snap "$tgt")" "copy_refuses_existing_path: nothing written"
 # a clash on the chosen host's CI path refuses; the other host's CI path does not
-tgt="$T/refuse-ci"; mkdir -p "$tgt/azure-pipelines"; printf 'mine\n' > "$tgt/azure-pipelines/templatecentral-gates.yml"
+tgt="$T/refuse-ci"; mkdir -p "$tgt/azure-pipelines"; printf 'mine\n' > "$tgt/azure-pipelines/protostar-gates.yml"
 run_step0 "$tgt" ts >/dev/null; check 0 $? "copy_refuses_existing_path: the CI file is not part of the Step 0 check"
 if run_ci "$tgt" ts azure >/dev/null; then r=0; else r=1; fi
 check 1 "$r" "copy_refuses_existing_path: Azure CI file clash refused by the CI step"
-check "mine" "$(cat "$tgt/azure-pipelines/templatecentral-gates.yml")" "copy_refuses_existing_path: existing CI file untouched"
-rm -rf "$T/refuse-ci-gh"; mkdir -p "$T/refuse-ci-gh/azure-pipelines"; printf 'mine\n' > "$T/refuse-ci-gh/azure-pipelines/templatecentral-gates.yml"
+check "mine" "$(cat "$tgt/azure-pipelines/protostar-gates.yml")" "copy_refuses_existing_path: existing CI file untouched"
+rm -rf "$T/refuse-ci-gh"; mkdir -p "$T/refuse-ci-gh/azure-pipelines"; printf 'mine\n' > "$T/refuse-ci-gh/azure-pipelines/protostar-gates.yml"
 run_ci "$T/refuse-ci-gh" ts github >/dev/null; check 0 $? "copy_refuses_existing_path: Azure CI file does not block a GitHub CI copy"
 # a clash on the starter pipeline alone refuses too, and leaves the gates template unwritten
 tgt="$T/refuse-ci-pipe"; mkdir -p "$tgt"; printf 'mine\n' > "$tgt/azure-pipelines.yml"
@@ -543,7 +543,7 @@ if command -v zsh >/dev/null 2>&1; then
   zsh -c "$(render "$STEP0" "$tgt" "template template-ts")" >/dev/null 2>&1
   out=$(zsh -c "$(render "$CI_SNIPPET" "$tgt" "template-ci/azure")" 2>&1); ec=$?
   check 0 "$ec" "zsh_ci_success_exits_0 ($out)"
-  check 1 "$([[ -f "$tgt/azure-pipelines/templatecentral-gates.yml" && -f "$tgt/azure-pipelines.yml" ]] && echo 1 || echo 0)" "zsh_ci_success_copies"
+  check 1 "$([[ -f "$tgt/azure-pipelines/protostar-gates.yml" && -f "$tgt/azure-pipelines.yml" ]] && echo 1 || echo 0)" "zsh_ci_success_copies"
   tgt="$T/z3"; mkdir -p "$tgt"; printf 'mine\n' > "$tgt/.gitleaks.toml"; before=$(snap "$tgt")
   out=$(zsh -c "$(render "$STEP0" "$tgt" "template template-ts")
 echo CALLER_SURVIVED" 2>&1)
@@ -684,10 +684,10 @@ for sc in nestjs:cjs nextjs:cjs vite-react:cjs fastapi:py; do
     check 00 "$e1$e2" "stack_derives_trees[$st/$ci]: both fences exit 0 ($out $out2)"
     check 1 "$([[ -f "$tgt/.claude/hooks/user-prompt-guard.$ext" && ! -e "$tgt/.claude/hooks/user-prompt-guard.$other" ]] && echo 1 || echo 0)" "stack_derives_trees[$st/$ci]: the right user-prompt-guard (.$ext, not .$other)"
     if [[ $ci == azure ]]; then
-      check 1 "$([[ -f "$tgt/azure-pipelines/templatecentral-gates.yml" && -f "$tgt/azure-pipelines.yml" && ! -e "$tgt/.github" ]] && echo 1 || echo 0)" "stack_derives_trees[$st/$ci]: the Azure files only"
+      check 1 "$([[ -f "$tgt/azure-pipelines/protostar-gates.yml" && -f "$tgt/azure-pipelines.yml" && ! -e "$tgt/.github" ]] && echo 1 || echo 0)" "stack_derives_trees[$st/$ci]: the Azure files only"
       want=0; [[ $ext == py ]] && want=1
       check "$want" "$(grep -c 'pyright' "$tgt/azure-pipelines.yml")" "stack_derives_trees[$st/$ci]: the Azure pipeline for this stack (pyright step only for fastapi)"
-      check 1 "$(grep -c '^      - template: azure-pipelines/templatecentral-gates\.yml$' "$tgt/azure-pipelines.yml")" "stack_derives_trees[$st/$ci]: the Azure pipeline includes the gates template"
+      check 1 "$(grep -c '^      - template: azure-pipelines/protostar-gates\.yml$' "$tgt/azure-pipelines.yml")" "stack_derives_trees[$st/$ci]: the Azure pipeline includes the gates template"
     else
       want=0; [[ $ext == py ]] && want=1
       check "$want" "$(grep -c 'pyright' "$tgt/.github/workflows/ci.yml")" "stack_derives_trees[$st/$ci]: the GitHub workflow for this stack (pyright job only for fastapi)"
@@ -1449,11 +1449,11 @@ tgt="$T/manifest-azure"; mkdir -p "$tgt"
 for part in stack base agents settings late; do TC_STACK=fastapi TC_PART=$part bash "$SHARED/tc-copy.sh" "$tgt" > /dev/null 2>&1; done
 TC_STACK=fastapi TC_PART=ci TC_CI=azure bash "$SHARED/tc-copy.sh" "$tgt" > /dev/null 2>&1
 TC_STACK=fastapi TC_PART=manifest bash "$SHARED/tc-copy.sh" "$tgt" > /dev/null 2>&1
-got=$(python3 -c 'import json, sys; j = json.load(open(sys.argv[1]))["seeded_files"]; print("azure-pipelines/templatecentral-gates.yml" in j, "azure-pipelines.yml" in j)' "$tgt/.claude/harness.json" 2>&1)
+got=$(python3 -c 'import json, sys; j = json.load(open(sys.argv[1]))["seeded_files"]; print("azure-pipelines/protostar-gates.yml" in j, "azure-pipelines.yml" in j)' "$tgt/.claude/harness.json" 2>&1)
 check "True True" "$got" "part_manifest_azure: both Azure files are hashed"
 commit_fixture "$tgt"
 (cd "$tgt" && bash .claude/verify-harness.sh > /dev/null 2>&1); check 0 $? "part_manifest_azure: verify-harness passes"
-sed -i.bak '/- template: azure-pipelines\/templatecentral-gates.yml/d' "$tgt/azure-pipelines.yml"; rm -f "$tgt/azure-pipelines.yml.bak"
+sed -i.bak '/- template: azure-pipelines\/protostar-gates.yml/d' "$tgt/azure-pipelines.yml"; rm -f "$tgt/azure-pipelines.yml.bak"
 (cd "$tgt" && bash .claude/verify-harness.sh > /dev/null 2>&1); check 1 $? "part_manifest_azure: verify-harness flags an unwired pipeline as drift"
 tgt="$T/manifest-noskill"; mkdir -p "$tgt"
 for part in base agents settings late; do TC_STACK=nextjs TC_PART=$part bash "$SHARED/tc-copy.sh" "$tgt" > /dev/null 2>&1; done

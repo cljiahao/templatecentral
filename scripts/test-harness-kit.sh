@@ -156,7 +156,7 @@ mkdir -p "$KIT"
 TPL="$REPO_ROOT/skills/scaffold/shared"
 LEFTHOOKS=("$TPL/template-ts/lefthook.yml" "$TPL/template-py/lefthook.yml")
 CI_FILES=("$TPL/template-ci/github-ts/.github/workflows/ci.yml" "$TPL/template-ci/github-py/.github/workflows/ci.yml"
-  "$TPL/template-ci/azure/azure-pipelines/templatecentral-gates.yml" "$TPL/template-ci/azure-ts/azure-pipelines.yml"
+  "$TPL/template-ci/azure/azure-pipelines/protostar-gates.yml" "$TPL/template-ci/azure-ts/azure-pipelines.yml"
   "$TPL/template-ci/azure-py/azure-pipelines.yml")
 for v in ts py; do
   stk=nextjs; [ "$v" = py ] && stk=fastapi
@@ -1610,7 +1610,7 @@ expect_verify 2 '{"seeded_files":{}}' "empty seeded_files"
 expect_verify 2 '{"seeded_files":{"a":{"path":"AGENTS.md","origin_hash":"abc"}}}' "no guarded hook files"
 expect_verify 2 "{\"seeded_files\":{\"a\":{\"path\":\".claude/hooks/a.sh\",\"origin_hash\":\"$(sha "$V/.claude/hooks/a.sh")\"},\"b\":{\"path\":\".claude/hooks/b.sh\",\"origin_hash\":\"<sha256_hook_2>\"}}}" "unfilled hash placeholder"
 expect_verify 2 '{"nothing":1}' "missing seeded_files"
-for gp in .claude/ci-gates.sh azure-pipelines/templatecentral-gates.yml; do
+for gp in .claude/ci-gates.sh azure-pipelines/protostar-gates.yml; do
   mkdir -p "$V/$(dirname "$gp")"; echo x > "$V/$gp"
   CG="{\"seeded_files\":{\"g\":{\"path\":\"$gp\",\"origin_hash\":\"$(sha "$V/$gp")\"}}}"
   echo y >> "$V/$gp"
@@ -1802,14 +1802,14 @@ pipe_fixture() { # pipe_fixture <dir> <guarded padding lines> <gate text padding
     printf 'printf "guard\\t.claude/hooks/a.sh\\t1\\n"\n'
     printf 'awk -v n=%s '"'"'BEGIN { for (i = 0; i < n; i++) printf "guard\\tpadding/file-%%d-with-a-long-enough-name\\t1\\n", i }'"'"'\n' "$2"
   } > "$d/scripts/gate-ratchet.sh"
-  : > "$d/lefthook.yml"; : > "$d/.github/workflows/ci.yml"; : > "$d/azure-pipelines/templatecentral-gates.yml"
+  : > "$d/lefthook.yml"; : > "$d/.github/workflows/ci.yml"; : > "$d/azure-pipelines/protostar-gates.yml"
   while IFS='|' read -r gid lh ci; do
     case "$gid" in ""|"#"*) continue ;; esac
     if [[ "$lh" != "-" ]]; then echo "run: $lh" >> "$d/lefthook.yml"; fi
-    if [[ "$ci" != "-" ]]; then echo "run: $ci" >> "$d/.github/workflows/ci.yml"; echo "- bash: $ci" >> "$d/azure-pipelines/templatecentral-gates.yml"; fi
+    if [[ "$ci" != "-" ]]; then echo "run: $ci" >> "$d/.github/workflows/ci.yml"; echo "- bash: $ci" >> "$d/azure-pipelines/protostar-gates.yml"; fi
   done < "$d/.claude/gates.txt"
   local f
-  for f in lefthook.yml .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml; do
+  for f in lefthook.yml .github/workflows/ci.yml azure-pipelines/protostar-gates.yml; do
     awk -v n="$3" 'BEGIN { for (i = 0; i < n; i++) printf "  - padding-line-%d-to-fill-the-pipe-well-past-its-buffer\n", i }' >> "$d/$f"
   done
   : > "$d/nest-cli.json"
@@ -1838,10 +1838,10 @@ printf '%s' "$GOOD" > "$GV/.claude/harness.json"
 mkdir -p "$GV/.claude/hooks"; cp "$V/.claude/hooks/a.sh" "$GV/.claude/hooks/a.sh"
 printf '%s' "{\"seeded_files\":{\"a\":{\"path\":\".claude/hooks/a.sh\",\"origin_hash\":\"$(sha "$GV/.claude/hooks/a.sh")\"}$(gate_entries "$GV")}}" > "$GV/.claude/harness.json"
 gate_lines=$(grep -vE '^[[:space:]]*(#|$)' "$GV/.claude/gates.txt")
-: > "$GV/lefthook.yml"; : > "$GV/.github/workflows/ci.yml"; : > "$GV/azure-pipelines/templatecentral-gates.yml"
+: > "$GV/lefthook.yml"; : > "$GV/.github/workflows/ci.yml"; : > "$GV/azure-pipelines/protostar-gates.yml"
 while IFS='|' read -r gid lh ci; do
   if [[ "$lh" != "-" ]]; then echo "run: $lh" >> "$GV/lefthook.yml"; fi
-  if [[ "$ci" != "-" ]]; then echo "run: $ci" >> "$GV/.github/workflows/ci.yml"; echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-gates.yml"; fi
+  if [[ "$ci" != "-" ]]; then echo "run: $ci" >> "$GV/.github/workflows/ci.yml"; echo "- bash: $ci" >> "$GV/azure-pipelines/protostar-gates.yml"; fi
 done <<< "$gate_lines"
 gate_verify() { vcommit "$GV"; (cd "$GV" && bash "$KIT/verify-harness.sh" 2>&1); }
 out=$(gate_verify); check 0 "$?" "verify-harness passes when every runner has every listed gate"
@@ -1849,16 +1849,16 @@ out=$(gate_verify); check 0 "$?" "verify-harness passes when every runner has ev
 AZ_LATE='deadcode importlinter testcount diffcover duplication'
 az_split() { # az_split <ci-file-for-late-gates|none>: the gates file holds every needle but the late ones, which go to the named file
   local late=$1 ci gid
-  : > "$GV/azure-pipelines/templatecentral-gates.yml"; rm -f "$GV/azure-pipelines.yml" "$GV/azure-pipelines/templatecentral-code-gates.yml" "$GV/azure-pipelines/templatecentral-test-gates.yml"
+  : > "$GV/azure-pipelines/protostar-gates.yml"; rm -f "$GV/azure-pipelines.yml" "$GV/azure-pipelines/protostar-code-gates.yml" "$GV/azure-pipelines/protostar-test-gates.yml"
   while IFS='|' read -r gid lh ci; do
     [[ "$ci" != "-" ]] || continue
-    if [[ " $AZ_LATE " == *" $gid "* ]]; then [[ "$late" == none ]] || echo "- bash: $ci" >> "$GV/$late"; else echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-gates.yml"; fi
+    if [[ " $AZ_LATE " == *" $gid "* ]]; then [[ "$late" == none ]] || echo "- bash: $ci" >> "$GV/$late"; else echo "- bash: $ci" >> "$GV/azure-pipelines/protostar-gates.yml"; fi
   done <<< "$gate_lines"
 }
 az_split none
 while IFS='|' read -r gid lh ci; do
   [[ "$ci" != "-" ]] || continue
-  case "$gid" in deadcode | importlinter | duplication) echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-code-gates.yml" ;; esac
+  case "$gid" in deadcode | importlinter | duplication) echo "- bash: $ci" >> "$GV/azure-pipelines/protostar-code-gates.yml" ;; esac
 done <<< "$gate_lines"
 out=$(gate_verify); check 1 "$?" "verify-harness: the code-gates file alone leaves testcount and diffcover missing"
 check 1 "$(grep -c 'GATE MISSING: testcount is not run by the Azure pipeline files' <<<"$out")" "verify-harness: the Azure check names testcount when no Azure file runs it"
@@ -1871,12 +1871,12 @@ out=$(gate_verify); check 0 "$?" "verify-harness: an adopted project whose own r
 az_split none
 while IFS='|' read -r gid lh ci; do
   [[ "$ci" != "-" ]] || continue
-  case "$gid" in deadcode | importlinter | duplication) echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-code-gates.yml" ;; testcount | diffcover) echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-test-gates.yml" ;; esac
+  case "$gid" in deadcode | importlinter | duplication) echo "- bash: $ci" >> "$GV/azure-pipelines/protostar-code-gates.yml" ;; testcount | diffcover) echo "- bash: $ci" >> "$GV/azure-pipelines/protostar-test-gates.yml" ;; esac
 done <<< "$gate_lines"
 out=$(gate_verify); check 0 "$?" "verify-harness: the seeded code-gates and test-gates templates satisfy the late Azure gates beside the gates file ($out)"
-rm -f "$GV/azure-pipelines.yml" "$GV/azure-pipelines/templatecentral-code-gates.yml" "$GV/azure-pipelines/templatecentral-test-gates.yml"
-: > "$GV/azure-pipelines/templatecentral-gates.yml"
-while IFS='|' read -r gid lh ci; do [[ "$ci" == "-" ]] || echo "- bash: $ci" >> "$GV/azure-pipelines/templatecentral-gates.yml"; done <<< "$gate_lines"
+rm -f "$GV/azure-pipelines.yml" "$GV/azure-pipelines/protostar-code-gates.yml" "$GV/azure-pipelines/protostar-test-gates.yml"
+: > "$GV/azure-pipelines/protostar-gates.yml"
+while IFS='|' read -r gid lh ci; do [[ "$ci" == "-" ]] || echo "- bash: $ci" >> "$GV/azure-pipelines/protostar-gates.yml"; done <<< "$gate_lines"
 # Speed property: gate ids, settings rules and the blank-file check each run in a fixed number of calls, never one per gate, rule or file. One awk per gate made verify-harness take minutes on a loaded machine.
 AWKREAL=$(command -v awk)
 mkdir -p "$T/awkshim"
@@ -1932,7 +1932,7 @@ done
 awk '/"ask": \[/ { sub(/"ask"/, "\"deny\"") } { print }' "$REPO_ROOT/skills/scaffold/shared/template-settings-ts/.claude/settings.json" > "$GV/.claude/settings.json"
 out=$(gate_verify); check 1 "$?" "verify-harness fails when curl is listed outside the ask list"
 rm "$GV/.claude/settings.json"
-for f in lefthook.yml .github/workflows/ci.yml azure-pipelines/templatecentral-gates.yml; do
+for f in lefthook.yml .github/workflows/ci.yml azure-pipelines/protostar-gates.yml; do
   while IFS='|' read -r gid lh ci; do
     want=$ci; if [[ "$f" == lefthook.yml ]]; then want=$lh; fi
     if [[ "$want" == "-" ]]; then continue; fi

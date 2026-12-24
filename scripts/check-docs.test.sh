@@ -244,7 +244,7 @@ for ci in "$SHARED/template-ci/github-ts/.github/workflows/ci.yml" "$SHARED/temp
   n=$(basename "$(dirname "$(dirname "$(dirname "$ci")")")")
   check 1 "$(grep -c 'run: bash scripts/check-docs.sh$' "$ci")" "ci[$n]: runs the docs check as a plain script step"
 done
-check 1 "$(grep -c -- '- bash: bash scripts/check-docs.sh$' "$SHARED/template-ci/azure/azure-pipelines/templatecentral-gates.yml")" "ci[azure]: runs the docs check as a plain script step"
+check 1 "$(grep -c -- '- bash: bash scripts/check-docs.sh$' "$SHARED/template-ci/azure/azure-pipelines/protostar-gates.yml")" "ci[azure]: runs the docs check as a plain script step"
 
 # bare_project <name> — a project with only the script and a root README, outside any git repository.
 bare_project() {

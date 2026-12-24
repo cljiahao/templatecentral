@@ -76,9 +76,20 @@ check "row hash not re-baselined" 1 "$(grep -c "\"origin_hash\": \"$(sha "$T/c/.
 check "user file kept" 1 "$(grep -c mine "$T/c/$RET")"
 check "base copy kept" 1 "$([ -e "$T/c/.claude/.harness-base/$RET" ] && echo 1 || echo 0)"
 
+echo "== renamed pipeline files: the row of a gone old file is dropped, a present one is not re-hashed"
+cp -R "$T/b" "$T/p"
+for n in gates code-gates; do
+  f=azure-pipelines/templatecentral-$n.yml
+  awk -v r="$f" '{ L[NR] = $0 } END { for (i = 1; i <= NR; i++) { if (L[i + 1] ~ /^  [}]/ && !done) { sub(/ *$/, "", L[i]); if (L[i] !~ /,$/) L[i] = L[i] ","; print L[i]; print "    \"" r "\": { \"origin_hash\": \"abc\", \"path\": \"" r "\" }"; done = 1 } else print L[i] } }' "$T/p/.claude/harness.json" >"$T/p/hj.new" && mv "$T/p/hj.new" "$T/p/.claude/harness.json"
+done
+mkdir -p "$T/p/azure-pipelines"; echo mine >"$T/p/azure-pipelines/templatecentral-code-gates.yml"
+(cd "$T/p" && bash .claude/regen-harness.sh >/dev/null 2>&1); check "regen exits 0" 0 $?
+check "gone old pipeline file: row dropped" 0 "$(rows "$T/p" azure-pipelines/templatecentral-gates.yml)"
+check "present old pipeline file: row kept and not re-hashed" 1 "$(grep -c '"origin_hash": "abc", "path": "azure-pipelines/templatecentral-code-gates.yml"' "$T/p/.claude/harness.json")"
+
 echo "== the embedded retired list matches superseded-seeded.txt"
 want=$(awk -F'\t' 'NF >= 3 && $1 !~ /^#/ { print $2 }' "$SUP" | LC_ALL=C sort -u)
-have=$(sed -n '/^is_retired()/,/^}/p' "$REGEN" | grep -o '\.claude/hooks/[^ )]*' | LC_ALL=C sort -u)
+have=$(sed -n '/^is_retired()/,/^}/p' "$REGEN" | grep -oE '(\.claude/hooks|azure-pipelines)/[^ )]*' | LC_ALL=C sort -u)
 check "retired list in regen-harness.sh" "$want" "$have"
 
 exit "$fail"

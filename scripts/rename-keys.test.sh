@@ -268,5 +268,140 @@ check "lint	src/a.ts	2" "$(tail -n +2 "$d/.claude/gate-baseline.txt")" "probe 10
 commit_all_in "$d" refresh-2
 judge "$d" "$(git -C "$d" rev-parse HEAD~1)" "probe 10"
 
+# ---- the Azure pipeline files: templatecentral-*.yml to protostar-*.yml ----
+# Defends against a refresh that leaves a pipeline naming a deleted file, or stamps the new version while an old file is still used.
+# "pipes" probe numbers follow the pipeline probe list in the PR body.
+az_scaffold() { # az_scaffold <project> <stack>: an 8.1.0 Azure project, committed.
+  local C="$T/old/skills/scaffold/shared/tc-copy.sh" d=$1 s=$2 p ci
+  mkdir -p "$d"
+  for p in base stack agents settings late ci; do
+    ci=''; [ "$p" != ci ] || ci=azure
+    TC_STACK=$s TC_PART=$p TC_CI=$ci bash "$C" "$d" > "$d.copy.log" 2>&1 || { echo "FAIL: az scaffold $s part $p: $(tail -n 3 "$d.copy.log")"; FAIL=$((FAIL + 1)); }
+  done
+  case "$s" in
+    fastapi) printf '[project]\nname = "demo"\nversion = "0.0.0"\ndependencies = ["fastapi"]\n' > "$d/pyproject.toml" ;;
+    nestjs) echo '{"dependencies":{"@nestjs/core":"1"}}' > "$d/package.json" ;;
+  esac
+  printf '@AGENTS.md\n' > "$d/CLAUDE.md"
+  sed -e 's/__TC_PROJECT_TITLE__/Demo App/' -e 's/\[Fill in:[^]]*\]/Demo/g' "$d/docs/CONSTITUTION.md" > "$d.title" && cp "$d.title" "$d/docs/CONSTITUTION.md"
+  for p in manifest finish; do
+    TC_STACK=$s TC_PART=$p bash "$C" "$d" > "$d.copy.log" 2>&1 || { echo "FAIL: az scaffold $s $p: $(tail -n 5 "$d.copy.log")"; FAIL=$((FAIL + 1)); }
+  done
+  commit_seed "$d"
+}
+az_files() { local f; for f in "$1/azure-pipelines/$2"*; do [ ! -e "$f" ] || printf '%s ' "${f##*/}"; done; }
+old_files() { az_files "$1" templatecentral-; }
+new_files() { az_files "$1" protostar-; }
+stamp() { sed -n 's/.*"protostar_version": "\([^"]*\)".*/\1/p' "$1/.claude/harness.json"; }
+ALL_NEW='protostar-code-gates.yml protostar-gates.yml protostar-test-gates.yml '
+GATES_OLD=azure-pipelines/templatecentral-gates.yml
+
+# pipes 1: unedited projects move in one refresh, and the 8.1.0 gates accept the commit.
+for s in nestjs fastapi; do
+  d="$T/az-$s"; az_scaffold "$d" "$s"
+  refresh "$T/new" "$d"; check 0 "$EC" "pipes 1 $s: one refresh succeeds ($(printf '%s' "$OUT" | tail -n 8))"
+  check "" "$(old_files "$d")" "pipes 1 $s: the old files are gone"
+  check "$ALL_NEW" "$(new_files "$d")" "pipes 1 $s: the new files are there"
+  check 9.0.0 "$(stamp "$d")" "pipes 1 $s: the new version is stamped"
+  lacks "templatecentral-gates" "$(cat "$d/.claude/harness.json")" "pipes 1 $s: no record of an old file"
+  commit_all_in "$d" refresh
+  judge "$d" "$(git -C "$d" rev-parse HEAD~1)" "pipes 1 $s"
+done
+
+# pipes 9: with the new files gone the project's own check names the missing gates. It does not check that a pipeline runs them.
+d="$T/az-nestjs"
+rm "$d"/azure-pipelines/protostar-*.yml
+OUT=$(cd "$d" && bash .claude/verify-harness.sh 2>&1); EC=$?
+check 1 "$EC" "pipes 9: missing new files fail verify-harness"
+has "GATE MISSING" "$OUT" "pipes 9: the gates are named missing"
+git -C "$d" checkout -q -- azure-pipelines
+
+# pipes 8: the new files wired into the pipeline without a version bump are refused by the base check.
+d="$T/az-wire"; az_scaffold "$d" nestjs
+mkdir -p "$d/azure-pipelines"
+for n in gates code-gates test-gates; do cp "$d/azure-pipelines/templatecentral-$n.yml" "$d/azure-pipelines/protostar-$n.yml"; done
+sed 's/templatecentral-gates\.yml/protostar-gates.yml/' "$d/azure-pipelines.yml" > "$d.yml" && cp "$d.yml" "$d/azure-pipelines.yml"
+commit_all_in "$d" wire
+git -C "$d" show HEAD~1:.claude/verify-harness.sh > "$T/vh.sh"
+git -C "$d" update-ref refs/remotes/origin/main "$(git -C "$d" rev-parse HEAD~1)"
+OUT=$(cd "$d" && bash "$T/vh.sh" --base origin/main 2>&1); EC=$?
+check 1 "$EC" "pipes 8: wiring the new files without a version bump is refused"
+has "azure-pipelines.yml" "$OUT" "pipes 8: the changed pipeline is named"
+
+# pipes 2 and 3: an edited azure-pipelines.yml keeps the file it names and the old version; after the merge it moves; --keep does not move it.
+d="$T/az-edit"; az_scaffold "$d" nestjs
+printf '# our own note\n' >> "$d/azure-pipelines.yml"; git -C "$d" commit -qam edit
+git -C "$d" update-ref refs/remotes/origin/main HEAD
+base=$(git -C "$d" rev-parse HEAD)
+cp -R "$d" "$T/az-keep"
+refresh "$T/new" "$d"; check 1 "$EC" "pipes 2: the first run needs the user"
+check "templatecentral-gates.yml " "$(old_files "$d")" "pipes 2: only the file the pipeline names stays"
+check 8.1.0 "$(stamp "$d")" "pipes 2: the version stays"
+has "azure-pipelines.yml line " "$OUT" "pipes 2: the message names the pipeline file and line"
+has "change the file name on that line to protostar-gates.yml and keep the rest of the path" "$OUT" "pipes 2: the message names the change"
+side=$(cd "$d" && ls azure-pipelines.yml.*-new)
+{ cat "$d/$side"; printf '# our own note\n'; } > "$d/azure-pipelines.yml"; rm "$d/$side"
+OUT=$(PATH=$RP bash "$T/new/skills/migrate/general/harness-refresh.sh" "$d" --apply --allow-dirty 2>&1); EC=$?
+check 0 "$EC" "pipes 2: the second run succeeds ($(printf '%s' "$OUT" | tail -n 8))"
+check "" "$(old_files "$d")" "pipes 2: the old file is gone"
+check 9.0.0 "$(stamp "$d")" "pipes 2: the new version is stamped"
+(cd "$d" && bash .claude/regen-harness.sh > /dev/null 2>&1)
+commit_all_in "$d" refresh
+judge "$d" "$base" "pipes 2"
+
+d="$T/az-keep"
+refresh "$T/new" "$d"
+rm "$d"/azure-pipelines.yml.*-new; commit_all_in "$d" first
+OUT=$(PATH=$RP bash "$T/new/skills/migrate/general/harness-refresh.sh" "$d" --keep azure-pipelines.yml 2>&1); EC=$?
+check 0 "$EC" "pipes 3: --keep records the pipeline ($OUT)"
+commit_all_in "$d" keep
+refresh "$T/new" "$d"; check 1 "$EC" "pipes 3: the run after --keep still needs the user"
+check "templatecentral-gates.yml " "$(old_files "$d")" "pipes 3: the file the kept pipeline names stays"
+check 8.1.0 "$(stamp "$d")" "pipes 3: the new version is not stamped"
+
+# pipes 4 and 5: another pipeline file that includes an old file holds it back, also above the project folder; a comment does not.
+d="$T/az-other"; az_scaffold "$d" nestjs
+printf 'steps:\n  - template: %s\n' "$GATES_OLD" > "$d/nightly.yaml"; commit_all_in "$d" nightly
+refresh "$T/new" "$d"; check 1 "$EC" "pipes 4: the run needs the user"
+check "templatecentral-gates.yml " "$(old_files "$d")" "pipes 4: the file the other pipeline names stays"
+has "nightly.yaml line 2" "$OUT" "pipes 4: the other pipeline is named"
+check 8.1.0 "$(stamp "$d")" "pipes 4: the version stays"
+
+# The value need not sit on the template: line.
+for form in plain folded flow; do
+  d="$T/az-next-$form"; az_scaffold "$d" nestjs
+  case "$form" in
+    plain) printf 'steps:\n  - template:\n      %s\n' "$GATES_OLD" > "$d/nightly.yml" ;;
+    folded) printf 'steps:\n  - template: >-\n      %s\n' "$GATES_OLD" > "$d/nightly.yml" ;;
+    flow) printf 'steps:\n  - { template:\n        %s }\n' "$GATES_OLD" > "$d/nightly.yml" ;;
+  esac
+  commit_all_in "$d" nightly
+  refresh "$T/new" "$d"; check 1 "$EC" "pipes 4 $form: a value on the next line needs the user"
+  check "templatecentral-gates.yml " "$(old_files "$d")" "pipes 4 $form: the file stays"
+  has "nightly.yml line 3" "$OUT" "pipes 4 $form: the line is named"
+  check 8.1.0 "$(stamp "$d")" "pipes 4 $form: the version stays"
+done
+
+d="$T/az-mono/app"; az_scaffold "$d" nestjs
+rm -rf "$d/.git"
+printf 'steps:\n  - { template: app/%s }\n' "$GATES_OLD" > "$T/az-mono/root-pipeline.yml"
+(cd "$T/az-mono" && git init -q -b main && git add -A && git commit -qm seed)
+refresh "$T/new" "$d"
+check "templatecentral-gates.yml " "$(old_files "$d")" "pipes 4: a pipeline above the project folder holds the file back"
+
+d="$T/az-comment"; az_scaffold "$d" nestjs
+printf '# - template: %s\nsteps:\n  - bash: echo x # template: %s\n  - template: azure-pipelines/protostar-gates.yml # was templatecentral-gates.yml\n' "$GATES_OLD" "$GATES_OLD" > "$d/nightly.yml"
+commit_all_in "$d" nightly
+refresh "$T/new" "$d"; check 0 "$EC" "pipes 5: the run succeeds ($(printf '%s' "$OUT" | tail -n 8))"
+check "" "$(old_files "$d")" "pipes 5: a name in a comment does not hold the file"
+
+# pipes 6: an edited old file is kept and reported.
+d="$T/az-oldedit"; az_scaffold "$d" nestjs
+printf '# ours\n' >> "$d/azure-pipelines/templatecentral-code-gates.yml"; commit_all_in "$d" edit
+refresh "$T/new" "$d"; check 1 "$EC" "pipes 6: the run needs the user"
+check "templatecentral-code-gates.yml " "$(old_files "$d")" "pipes 6: the edited old file stays"
+has "it holds your own changes" "$OUT" "pipes 6: it is reported"
+check 8.1.0 "$(stamp "$d")" "pipes 6: the version stays"
+
 echo "rename-keys.test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

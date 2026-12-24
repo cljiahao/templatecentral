@@ -14,6 +14,22 @@ c69f6097a629aa85f321c8c08b61d6dee62d75b82f8647e7034fd0cc08a8172e	.claude/hooks/p
 # post-tool-failure.sh was a seeded hook in the 5.x releases (TypeScript and Python body each) until 6.0.0; nothing replaces it. The generated rows below list every other body any release shipped.
 31af87da10f31b5ead1d5fa455ffeb8903956ed2dacb5ef7319b1e8a2822efcd	.claude/hooks/post-tool-failure.sh	-	5.7.0
 a39b25dd2bf30504c18016da94d52b6849ce34dd478c5f2ca804ad0489e4e89f	.claude/hooks/post-tool-failure.sh	-	5.7.0
+# The Azure gate steps templates, renamed to protostar-*.yml. Every body any release shipped under the old names (the rows of pristine-hashes.txt for them).
+0b3643f636c756927649e50cc22d07162525794a41b0e035f6db5ecc7ee30fe9	azure-pipelines/templatecentral-code-gates.yml	azure-pipelines/protostar-code-gates.yml	8.0.0
+a01cc86df88983223089025cf7437d0bbb63539ee14461c6720809cd912d920e	azure-pipelines/templatecentral-code-gates.yml	azure-pipelines/protostar-code-gates.yml	8.0.0
+81182b3ca0077e8b5d3cbdd990e2ebde34b698aa66817d5bbe57531fb485b5fb	azure-pipelines/templatecentral-code-gates.yml	azure-pipelines/protostar-code-gates.yml	8.1.0
+e4c3572a3b38306a99428120eb19f57b3e26370b40a4af075ae633ee7a6df06a	azure-pipelines/templatecentral-code-gates.yml	azure-pipelines/protostar-code-gates.yml	8.1.0
+48a034c9cbc092914333977d999339f1b842b460025a1798865db548f84665d9	azure-pipelines/templatecentral-gates.yml	azure-pipelines/protostar-gates.yml	6.0.2
+b6445d46e20ec04dd618f06770b173b426c1cf18a3cb3c2d256375d72d6dae0e	azure-pipelines/templatecentral-gates.yml	azure-pipelines/protostar-gates.yml	6.1.0
+1dcc84984ad0c9559155ca95941df8d826f5381b967632c706b8be17043a5ee2	azure-pipelines/templatecentral-gates.yml	azure-pipelines/protostar-gates.yml	8.0.0
+2053829860a36ac1bcf56958739f71ef4084a0215812ea50876623142e8163ff	azure-pipelines/templatecentral-gates.yml	azure-pipelines/protostar-gates.yml	8.0.0
+2b686a391cd037daf431d365f78a2d1038c0d890b9eb155fe41c84a2a7e57950	azure-pipelines/templatecentral-gates.yml	azure-pipelines/protostar-gates.yml	8.0.0
+218cb500c9c318574dc85d41be81ea112cbe7006dcc418f91f4238f4c5dbeed9	azure-pipelines/templatecentral-gates.yml	azure-pipelines/protostar-gates.yml	8.1.0
+e78ae8d3e98ca2fb3cb371da27217ed8f5c00fa2f8b6530927a472d71880c2cd	azure-pipelines/templatecentral-gates.yml	azure-pipelines/protostar-gates.yml	8.1.0
+f4bc558819ff905f16ce711709f64d3987d10b656f4b69efab1a3833779475eb	azure-pipelines/templatecentral-gates.yml	azure-pipelines/protostar-gates.yml	8.1.0
+14381bba2d6dcc829ab63364b80da1ad4a35de13e453e75671ad1b27b606d704	azure-pipelines/templatecentral-test-gates.yml	azure-pipelines/protostar-test-gates.yml	8.0.0
+8461d32f63884617e1b6cd0be6febbf278112e780167b55339e58f100b4121c8	azure-pipelines/templatecentral-test-gates.yml	azure-pipelines/protostar-test-gates.yml	8.0.0
+61774fb41f564ef96de7fa95919768556711b224161508e1cd7164b4f4fc6c4f	azure-pipelines/templatecentral-test-gates.yml	azure-pipelines/protostar-test-gates.yml	8.1.0
 # BEGIN generated retired rows (gen-pristine-hashes.sh writes these; do not edit by hand)
 f17a4f6cb67b023f1058acb542b43ccf294de612e5d15352776ffbb50366b509	.claude/hooks/post-edit-typecheck.sh	-	5.0.1
 8107bdb11b7dbe71121d24e1e585284f430503f96713b5bcc646308a9c777da5	.claude/hooks/subagent-stop.sh	-	5.0.1

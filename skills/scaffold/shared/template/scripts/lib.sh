@@ -313,7 +313,7 @@ py_pythonpath() {
 # tc_root_seeded_name <path>: returns 0 for the closed list of root-level files the plugin seeds outside scripts/, .lefthook/ and .claude/ (the names tc-copy.sh records), plus the path list itself. seeded-paths.txt never lists these, so a manifest row for any other name is not a harness file.
 tc_root_seeded_name() {
   case "$1" in
-    lefthook.yml | .gitleaks.toml | .github/workflows/ci.yml | azure-pipelines/templatecentral-gates.yml | azure-pipelines/templatecentral-code-gates.yml | azure-pipelines/templatecentral-test-gates.yml | azure-pipelines.yml | docs/harness.md | docs/adr/0001-test-each-behaviour-once.md | .github/dependabot.yml | AGENTS.md | CLAUDE.md | vitest.config.ts | vitest.config.mts | vite.config.ts | .claude/seeded-paths.txt) return 0 ;;
+    lefthook.yml | .gitleaks.toml | .github/workflows/ci.yml | azure-pipelines/protostar-gates.yml | azure-pipelines/protostar-code-gates.yml | azure-pipelines/protostar-test-gates.yml | azure-pipelines/templatecentral-gates.yml | azure-pipelines/templatecentral-code-gates.yml | azure-pipelines/templatecentral-test-gates.yml | azure-pipelines.yml | docs/harness.md | docs/adr/0001-test-each-behaviour-once.md | .github/dependabot.yml | AGENTS.md | CLAUDE.md | vitest.config.ts | vitest.config.mts | vite.config.ts | .claude/seeded-paths.txt) return 0 ;;
   esac
   return 1
 }
