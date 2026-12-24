@@ -46,12 +46,14 @@ Claude generates every file, installs dependencies, runs the verification gates 
 Update later with `claude plugin update protostar`. This updates the plugin only. In a project it already seeded, ask Claude to run `protostar:migrate` to refresh the harness, then merge any `.templatecentral-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)).
 
 <!-- BEGIN:rename-upgrade-steps -->
-**Installed it as `templatecentral`?** The plugin is now `protostar`, and its skills are `protostar:<skill>`.
+**Installed it as `templatecentral`?** The plugin is now `protostar`, and its skills are `protostar:<skill>`. Run these one at a time, not joined with `&&`:
 
-1. Run `claude plugin marketplace update templatecentral`.
-2. Start a new session, or run `/reload-plugins`. `claude plugin list` shows `protostar@templatecentral`.
-3. For a project or local scope install only, if the plugin is not listed: run `claude plugin install protostar@templatecentral --scope project` (or `--scope local`).
-4. In each project it already scaffolded, run `protostar:migrate` to refresh the harness text.
+1. `claude plugin uninstall templatecentral@templatecentral`. If it says "not found in installed plugins", carry on.
+2. `claude plugin marketplace update templatecentral`
+3. `claude plugin install protostar@templatecentral`
+4. Start a new session. In each project it already scaffolded, run `protostar:migrate` to refresh the harness text.
+
+For a project or local install, add `--scope project` or `--scope local` to steps 1 and 3, and repeat them in each project. If the plugin was disabled, it comes back enabled: run `claude plugin disable protostar@templatecentral`.
 
 Managed settings are not rewritten, so an admin edits them.
 <!-- END:rename-upgrade-steps -->
