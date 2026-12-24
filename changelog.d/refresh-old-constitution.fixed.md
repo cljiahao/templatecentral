@@ -1,0 +1,1 @@
+- `harness-refresh.sh` now replaces an unedited `docs/CONSTITUTION.md` from releases 4.5.0 to 5.0.1 instead of reporting it `MODIFIED`. The `[Project Name]` text in that file is carried into the new one. An edited copy is still `MODIFIED`.

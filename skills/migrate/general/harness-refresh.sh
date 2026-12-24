@@ -16,7 +16,7 @@
 # every released version shipped (made by gen-pristine-hashes.sh). The project's own records (origin_hash in .claude/harness.json,
 # the copies under .claude/.harness-base/) prove nothing: regen-harness.sh and the re-baseline step rewrite them from the current
 # file. A file with no hash match, or no list, is MODIFIED; the script never guesses.
-# A file whose template carries a __TC_<NAME>__ placeholder is SAME, REPLACE (the project's text with the placeholder lines removed matches a masked row of the released list; the new template is written with the project's own values) or MODIFIED.
+# A file whose template carries a __TC_<NAME>__ placeholder is SAME, REPLACE (the project's text with the placeholder lines removed matches a masked row of the released list, or the whole file matches the row of a release that shipped it without a placeholder; the new template is written with the project's own values) or MODIFIED.
 # A sidecar the refresh wrote is recorded in .claude/harness-reviewed.txt with the template's hash and the hash of your file at that moment. The file is settled (SAME) for that template only when the sidecar is gone AND your file changed since (you merged or edited it): a deleted sidecar with the file untouched is "not reviewed", so the notice stays. To keep your own file as it is against this template, run --keep <path> (after deleting the sidecar): it writes the row <template sha256><TAB><path><TAB>keep; a newer template has another hash and opens the file again.
 # --apply refuses a dirty git tree (or no git) unless --allow-dirty, so the change is one reviewable diff. It also refreshes the
 # records of the files it wrote, runs harness-live.sh, and with --baseline runs quality-baseline.sh before and after and compares.
@@ -352,6 +352,9 @@ while IFS="$TAB" read -r tree rel mode ph; do
       if [ -n "$phl" ] && pv=$(pristine_masked_version "$dest" "$(masked_sha "$phl" "$P/$dest")") && fill_placeholders "$srcf" "$P/$dest" "$gf"; then
         printf '%s\t%s\n' "$dest" "$srcf" >>"$RESD/tplmap"
         add REPLACE "$dest" "$gf" "$mode" "unedited release text of $pv; your placeholder values are kept"
+      # Releases before 7.0.0 shipped this file with no __TC_ token, so their rows are whole-file hashes; the text the project has where the token sits is carried over.
+      elif [ -n "$phl" ] && pv=$(pristine_version "$dest" "$(sha "$P/$dest")") && fill_placeholders "$srcf" "$P/$dest" "$gf"; then
+        add REPLACE "$dest" "$gf" "$mode" "identical to the file released in $pv; your placeholder values are kept"
       elif reviewed_ok "$dest" "$srcf"; then add SAME "$dest" "$srcf" "$mode" "placeholder file; settled by you against this template"
       elif filled_only "$srcf" "$P/$dest"; then add SAME "$dest" "$srcf" "$mode" "placeholder file; you filled in its [Fill in:] lines"
       else add MODIFIED "$dest" "$srcf" "$mode" "placeholder file; project text differs"; fi
