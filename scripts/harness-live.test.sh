@@ -248,6 +248,13 @@ contains "missing verify-harness.sh named" "FAIL .claude/verify-harness.sh: miss
 seed "$T/b7"; printf '#!/usr/bin/env bash\n# edited\n' >>"$T/b7/.claude/hooks/stop-checks.sh"
 out=$(run "$T/b7"); check "edited guard layer exits 1" 1 $?
 contains "edited guard layer named" "FAIL verify-harness.sh" "$out"
+contains "the repair command of verify-harness.sh is shown whole" "a human runs: bash .claude/regen-harness.sh" "$out"
+
+seed "$T/b7m"; for f in "$T"/b7m/scripts/*.sh; do printf '# edited\n' >>"$f"; done
+out=$(run "$T/b7m"); vline=$(printf '%s\n' "$out" | grep '^FAIL verify-harness.sh')
+contains "a long verify output says where the rest is" "(run bash .claude/verify-harness.sh for the rest)" "$vline"
+check "a long verify output is cut between lines: every shown path is a file" 0 "$(printf '%s\n' "$vline" | grep -oE 'MODIFIED: [^ ]+' | while read -r _ p; do [ -f "$T/b7m/$p" ] || echo "$p"; done | wc -l | tr -d ' ')"
+check "a long verify output stays under the limit" 1 "$([ "${#vline}" -lt 1100 ] && echo 1 || echo 0)"
 
 seed "$T/b8"; sed -i.bak '/^pre-push:/,$d' "$T/b8/lefthook.yml"; rm "$T/b8/lefthook.yml.bak"
 out=$(run "$T/b8"); check "lefthook.yml without pre-push exits 1" 1 $?

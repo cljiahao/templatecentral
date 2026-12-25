@@ -492,6 +492,14 @@ out=$(run "$T/c" --apply); rc=$?
 check "clean apply exits 0" 0 $rc
 contains "clean apply: live check passes" "OK: harness is live." "$out"
 check "clean apply: only harness paths changed" 0 "$(git -C "$T/c" status --porcelain -uall | grep -vc ' \.claude/')"
+# the .harness-base mirror keeps the mode of the file it copies, as a scaffold writes it
+xbit() { if [ -x "$1" ]; then echo 1; else echo 0; fi; }
+check "mirror of a replaced script stays executable" 1 "$(xbit "$T/c/.claude/.harness-base/.claude/hooks/stop-checks.sh")"
+check "mirror of an added script is executable" 1 "$(xbit "$T/c/.claude/.harness-base/.claude/hooks/post-edit-comment-check.sh")"
+check "control: mirror of a non-executable file is not executable" 0 "$(xbit "$T/c/.claude/.harness-base/lefthook.yml")"
+before=$(treehash "$T/c")
+out=$(run "$T/c" --apply --allow-dirty); check "second apply exits 0" 0 $?
+check "second apply writes nothing" "$before" "$(treehash "$T/c")"
 # route c: a refresh keeps the one-line manifest shape, so the seeded readers and the ratchet still read it
 check "refresh keeps one entry per line" "$(grep -c '"path":' "$T/c/.claude/harness.json")" "$(grep -c '^ *"[^"]*": { "origin_hash": "[0-9a-f]*", "path": "[^"]*" },\{0,1\}$' "$T/c/.claude/harness.json")"
 out=$(cd "$T/c" && bash scripts/seeded-files.sh list >/dev/null 2>&1; echo "rc=$?")
@@ -1531,6 +1539,10 @@ rt_fix "$T/rt-c-$RT" && {
   printf '# my own check\n' >>"$T/rt-c-$RT/$RTP"; commit "$T/rt-c-$RT" retired
   out=$(run "$T/rt-c-$RT" --apply); check "$RT: an edited retired hook is kept" yes "$(test -e "$T/rt-c-$RT/$RTP" && echo yes || echo no)"
   contains "$RT: the kept hook is reported" "$RTP" "$(printf '%s\n' "$out" | grep -i 'needs you\|kept\|SHADOW')"
+  # the summary counts no modified file, so the state line must not either: the kept file is named on its own
+  out=$(run "$T/rt-c-$RT" --allow-dirty)
+  contains "$RT: the summary counts no modified file" "0 modified (need you)" "$out"
+  contains "$RT: the state line agrees and names the kept file apart" "modified 0, superseded kept 1)" "$out"
 }
 # a hand-edited settings.json that still wires the hook keeps the file
 rt_fix "$T/rt-d-$RT" && {

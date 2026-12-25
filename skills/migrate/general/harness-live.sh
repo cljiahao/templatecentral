@@ -672,7 +672,9 @@ if [ -f "$P/.claude/verify-harness.sh" ]; then
     if [ -z "$pending" ] && { [ -e "$P/lefthook.yml.protostar-new" ] || [ -e "$P/lefthook.yml.templatecentral-new" ]; }; then pending=1; fi
     if [ -n "$pending" ]; then vfn=later; vnext="merge every .protostar-new and .templatecentral-new file (start with .claude/settings.json), delete it, then run bash .claude/verify-harness.sh; after a person's own edit to a guarded file, run the re-baseline step by hand"
     else vfn=fail; vnext="no merge is waiting: restore each file the check names from git; if the change is intended (such as your finished merge), a person runs bash .claude/regen-harness.sh, then bash .claude/verify-harness.sh"; fi
-    $vfn "verify-harness.sh" "$(printf '%s' "$vout" | tr '\n' ' ' | cut -c1-200)" "$vnext"; fi
+    # Whole lines only, so a repair command in the output is never cut in half.
+    vshort=$(printf '%s\n' "$vout" | awk 'NR > 1 && n + length($0) > 800 { more = 1; exit } { n += length($0) + 1; printf "%s%s", (NR > 1 ? " " : ""), $0 } END { if (more) printf " ... (run bash .claude/verify-harness.sh for the rest)" }')
+    $vfn "verify-harness.sh" "$vshort" "$vnext"; fi
 else fail ".claude/verify-harness.sh" "missing" "run harness-refresh.sh <project> --apply to add it"; fi
 
 # 4. CI workflow runs the gates

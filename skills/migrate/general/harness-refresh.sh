@@ -615,13 +615,16 @@ elif [ "$HJ_NEW$HJ_OLD" = 11 ] && version_newer "$PLUGVER" "$RECVER" && ! versio
   KEYS=drop
 fi
 N_OPEN=$((N_REP + N_ADD + N_MOD + N_STALE))
+# The state line counts "modified" as the summary line does; a kept superseded file is named apart.
+MODTXT="modified $((N_MOD - N_KEPT))"
+[ "$N_KEPT" -eq 0 ] || MODTXT="$MODTXT, superseded kept $N_KEPT"
 if [ "$N_OPEN" -gt 0 ] && [ -f "$HJ" ]; then
   if [ -n "$PLUGVER" ] && [ "$RECVER" = "$PLUGVER" ]; then
-    echo "state: partial: .claude/harness.json records the current version ($RECVER) but $N_OPEN file(s) are not at its templates (to replace $N_REP, to add $N_ADD, modified $N_MOD); the stamp is wrong and the harness is not current."
+    echo "state: partial: .claude/harness.json records the current version ($RECVER) but $N_OPEN file(s) are not at its templates (to replace $N_REP, to add $N_ADD, $MODTXT); the stamp is wrong and the harness is not current."
   elif [ "$HJ_PARTIAL" -eq 1 ]; then
-    echo "state: partial: .claude/harness.json records a partial refresh and $N_OPEN file(s) are still not at the current templates (to replace $N_REP, to add $N_ADD, modified $N_MOD); the version it records (${RECVER:-none}) is the last complete one."
+    echo "state: partial: .claude/harness.json records a partial refresh and $N_OPEN file(s) are still not at the current templates (to replace $N_REP, to add $N_ADD, $MODTXT); the version it records (${RECVER:-none}) is the last complete one."
   else
-    echo "state: behind: $N_OPEN file(s) are not at the current templates (to replace $N_REP, to add $N_ADD, modified $N_MOD); .claude/harness.json records ${RECVER:-no version}."
+    echo "state: behind: $N_OPEN file(s) are not at the current templates (to replace $N_REP, to add $N_ADD, $MODTXT); .claude/harness.json records ${RECVER:-no version}."
   fi
   awk -F "$TAB" '$1 == "ADD" || $1 == "REPLACE" || $1 == "MODIFIED" { printf "  open     %s %s\n", $1, $2 }' "$RES"
 elif [ -f "$HJ" ] && [ "$HJ_PARTIAL" -eq 1 ]; then
@@ -1258,7 +1261,7 @@ if [ -f "$HJ" ] && { [ -s "$WROTE" ] || [ "$NEED" -eq 1 ]; }; then
   VER=
   if [ "$STATE" = complete ]; then VER=$PLUGVER; fi
   while IFS= read -r p; do
-    if ! write_file "$P/$p" "$P/$BASE/$p" 644; then echo "FAILED   $BASE/$p"; FAILED=1; NWLIST="$NWLIST $BASE/$p"; STATE=partial; VER=; fi
+    if ! write_file "$P/$p" "$P/$BASE/$p" "$(mode_of "$P/$p")"; then echo "FAILED   $BASE/$p"; FAILED=1; NWLIST="$NWLIST $BASE/$p"; STATE=partial; VER=; fi
   done <"$WROTE"
   # The records keep the one-line entry shape tc-copy.sh writes and the seeded-files and gate-ratchet readers require: each hash is replaced in place and a new entry is one inserted line.
   if ! (cd "$P" && refresh_records "$WROTE" "$VER" "$STATE" "$KEYS"); then
@@ -1324,7 +1327,7 @@ if [ -f "$HJ" ] && [ -f "$P/$RAE" ] && [ ! -L "$P/$RAE" ] && grep -qF "\"$RAE\""
   RESX=$(mktemp "${TMPDIR:-/tmp}/hrefresh-resx.XXXXXX") || die "cannot create a temp file"
   awk -F "$TAB" -v f="$RAE" '!(($1 == "ADD" || $1 == "REPLACE") && $2 == f)' "$RES" >"$RESX" && cat -- "$RESX" >"$RES"
   rm -f -- "$RESX"
-  if write_file "$P/$RAE" "$P/$BASE/$RAE" 644 && (cd "$P" && refresh_records "$RAEL" "" "$STATE" keep); then :
+  if write_file "$P/$RAE" "$P/$BASE/$RAE" "$(mode_of "$P/$RAE")" && (cd "$P" && refresh_records "$RAEL" "" "$STATE" keep); then :
   else echo "FAILED   could not re-record $RAE"; FAILED=1; NWLIST="$NWLIST $RAE(record)"; fi
   rm -f -- "$RAEL"
 fi
