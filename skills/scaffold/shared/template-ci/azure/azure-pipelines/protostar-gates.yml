@@ -43,21 +43,6 @@ steps:
         if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q 'verify-harness --base:' "$tmp"; then bash "$tmp" --base "origin/$branch"; else echo "the base branch predates the harness base check; the first harness refresh adds it"; fi
       fi
     displayName: Harness files match the base branch (a harness refresh is the only sanctioned change)
-  # The merge-base copy of ci-gates.sh runs, so a PR cannot rewrite the entry point that judges it.
-  - bash: |
-      set -euo pipefail
-      branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
-      branch="${branch#refs/heads/}"
-      if [ -n "$branch" ]; then
-        if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi
-        if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi
-        tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates.XXXXXX")
-        trap 'rm -f "$tmp"' EXIT
-        if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi
-      fi
-      bash .claude/ci-gates.sh ratchet "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
-    displayName: Gate ratchet (no gate weaker than the base branch)
-    env: { LABELS: $(LABELS) }
   - bash: bash .claude/ci-gates.sh changesize "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
     displayName: Change size (the PR stays within the line and file budget)
   - bash: bash .claude/ci-gates.sh redonbase "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
@@ -80,3 +65,28 @@ steps:
     displayName: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
   - bash: bash .claude/ci-gates.sh smoke
     displayName: Smoke (the app starts and answers 2xx on its health route or root page; it builds only when no earlier gate built these sources)
+  # Last step of its job, so a red ratchet skips no other check.
+  # The merge-base copy of ci-gates.sh runs, so a PR cannot rewrite the entry point that judges it.
+  # A base that predates the gate ratchet judges the PR with the PR's own copy.
+  - bash: |
+      set -euo pipefail
+      branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+      branch="${branch#refs/heads/}"
+      if [ -n "$branch" ]; then
+        if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi
+        if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi
+        tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates.XXXXXX")
+        own=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates-pr.XXXXXX")
+        trap 'rm -f "$tmp" "$own"' EXIT
+        if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then
+          git show "$mbase:.claude/ci-gates.sh" > "$tmp"
+          if grep -qE '^[[:space:]]*([a-z-]+\|)*ratchet[)|]' "$tmp"; then
+            # The PR's own file is put back afterwards, so nothing later runs the base copy.
+            if [ -f .claude/ci-gates.sh ]; then cp .claude/ci-gates.sh "$own"; trap 'cp "$own" .claude/ci-gates.sh; rm -f "$tmp" "$own"' EXIT; else trap 'rm -f .claude/ci-gates.sh "$tmp" "$own"' EXIT; fi
+            cp "$tmp" .claude/ci-gates.sh
+          else echo "the base branch predates the gate ratchet; the PR's own ci-gates.sh runs it"; fi
+        fi
+      fi
+      bash .claude/ci-gates.sh ratchet "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
+    displayName: Gate ratchet (no gate weaker than the base branch)
+    env: { LABELS: $(LABELS) }
