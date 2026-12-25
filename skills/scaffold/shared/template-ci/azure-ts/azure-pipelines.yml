@@ -33,7 +33,6 @@ jobs:
           key: 'tc-tools | "$(Agent.OS)" | .claude/ci-gates.sh'
           path: $(Pipeline.Workspace)/tc-tools
         displayName: Cache the pinned tool downloads
-      - template: azure-pipelines/protostar-gates.yml
       # format:check + lint + typecheck
       - bash: pnpm run check
         displayName: Format, lint and typecheck
@@ -41,6 +40,8 @@ jobs:
         displayName: Duplication (production source <= 3%, per .jscpd.json)
       - bash: bash .claude/ci-gates.sh deadcode
         displayName: Dead code (knip finds unused files, exports and dependencies)
+      # last, because the include ends with the gate ratchet and a red ratchet must skip no check
+      - template: azure-pipelines/protostar-gates.yml
   - job: test
     timeoutInMinutes: 20
     strategy:
