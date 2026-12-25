@@ -23,7 +23,7 @@ check() { # check <want> <got> <description>
 
 PIN=$(sed -n 's/^version=//p' "$REPO_ROOT/scripts/shellcheck-version.txt")
 AL_PIN=$(sed -n 's/^version=//p' "$REPO_ROOT/scripts/actionlint-version.txt")
-STUBS="lint-skills.sh check-fences.py check-fences.test.sh workflow-job-ids.test.sh run-gates.sh check-tests-wired.sh check-template-comments.sh check-golden.sh changelog-check.sh"
+STUBS="lint-skills.sh check-versions.sh validate-manifest.sh check-fences.py check-fences.test.sh workflow-job-ids.test.sh run-gates.sh check-tests-wired.sh check-template-comments.sh check-golden.sh changelog-check.sh"
 
 # stub_sc <path> <the line `--version` prints>: a stub shellcheck that prints that line for --version and logs any other run.
 # shellcheck disable=SC2016 # the stub's own $1 must stay literal in the file it writes
@@ -86,7 +86,7 @@ echo "case 1: all stubs pass"
 d=$(mk_scratch c1)
 run_in "$d"
 check 0 "$RC" "exit 0"
-check 14 "$(count_lines '^ok ')" "fourteen ok lines"
+check 16 "$(count_lines '^ok ')" "sixteen ok lines"
 check 0 "$(count_lines '^FAIL')" "no FAIL line"
 
 echo "case 2: one failing stub, later checks still run"
@@ -100,7 +100,7 @@ STUB
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-fences.test.sh')" "FAIL line for the stub"
-check 13 "$(count_lines '^ok ')" "other thirteen are ok"
+check 15 "$(count_lines '^ok ')" "other fifteen are ok"
 check yes "$(grep -q '^check-golden.sh$' "$d/ran.log" && echo yes || echo no)" "the last check still ran"
 check 15 "$(count_lines '^       | line')" "failed output cut to the last 15 lines"
 check 0 "$(count_lines '| line 1$')" "oldest lines dropped"
@@ -111,7 +111,7 @@ rm "$d/scripts/check-golden.sh"
 run_in "$d"
 check 1 "$RC" "exit 1"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "FAIL line for the missing script"
-check 13 "$(count_lines '^ok ')" "the other thirteen ran"
+check 15 "$(count_lines '^ok ')" "the other fifteen ran"
 
 echo "case 3b: a missing program is a FAIL"
 d=$(mk_scratch c3b)
@@ -123,7 +123,7 @@ OUT=$(cd "$d" && PATH="$d/tools" "$d/tools/bash" scripts/preflight.sh 2>&1)
 RC=$?
 check 1 "$RC" "exit 1"
 check 5 "$(count_lines '^FAIL.*shellcheck')" "FAIL line for the version check, each of the three shellcheck checks and the actionlint check when shellcheck is not installed"
-check 9 "$(count_lines '^ok ')" "the other nine ran"
+check 11 "$(count_lines '^ok ')" "the other eleven ran"
 
 echo "case 4: unknown argument is exit 2"
 d=$(mk_scratch c4)
@@ -140,7 +140,7 @@ OUT=$(cd "$d" && PATH="$d/bin:$PATH" SKIP_PREFLIGHT=1 PREFLIGHT_SKIP=1 SKIP=chec
 RC=$?
 check 1 "$RC" "exit 1 with skip variables set"
 check 1 "$(count_lines '^FAIL.*check-golden.sh')" "the failing check still fails"
-check 13 "$(count_lines '^ok ')" "all other checks still ran"
+check 15 "$(count_lines '^ok ')" "all other checks still ran"
 
 echo "case 6: --body with a gate-path diff"
 d=$(mk_scratch c6)
@@ -161,7 +161,7 @@ run_in "$d" --body "$bad" --changed main
 check 1 "$RC" "missing Probe list: exit 1"
 check 1 "$(count_lines '^FAIL.*PR body')" "FAIL line for the body"
 check 1 "$(count_lines 'Probe list')" "the output names the missing heading"
-check 14 "$(count_lines '^ok ')" "the fourteen checks still ran"
+check 16 "$(count_lines '^ok ')" "the sixteen checks still ran"
 check 1 "$(count_lines '^  gate-one')" "--changed printed the affected gates"
 check 1 "$(count_lines '^Affected gates (run those that finish in under 5 minutes; CI runs all)$')" "affected gates title"
 run_in "$d" --body "$T/nope.md"
@@ -175,7 +175,7 @@ check 1 "$RC" "a stub 0.9.0 shellcheck: exit 1"
 check 2 "$(count_lines '^FAIL.*install-shellcheck.sh --check')" "FAIL line for the version check and for the actionlint check that repeats it"
 check 2 "$(count_lines "local shellcheck is 0.9.0 but the repo pins $PIN")" "the message names both versions"
 check 2 "$(count_lines 'install-shellcheck.sh --install')" "the message says how to install the pinned version"
-check 12 "$(count_lines '^ok ')" "the other twelve checks still ran"
+check 14 "$(count_lines '^ok ')" "the other fourteen checks still ran"
 stub_sc "$d/bin/shellcheck" "garbage"
 run_in "$d"
 check 1 "$RC" "a shellcheck that prints no version: exit 1"
@@ -195,7 +195,7 @@ check 1 "$RC" "no actionlint: exit 1"
 check 1 "$(count_lines '^FAIL.*install-actionlint.sh --check')" "FAIL line for the actionlint check"
 check 1 "$(count_lines 'actionlint is not installed; the repo pins')" "the message says actionlint is not installed"
 check 1 "$(count_lines 'install-actionlint.sh --install')" "the message says how to install the pinned version"
-check 13 "$(count_lines '^ok ')" "the other thirteen ran"
+check 15 "$(count_lines '^ok ')" "the other fifteen ran"
 d=$(mk_scratch c6d)
 stub_al "$d/bin/actionlint" "1.7.11"
 run_in "$d"
@@ -230,9 +230,49 @@ check 0 "$RC" "only a .yaml workflow: exit 0"
 check 1 "$(grep -c 'workflows/only.yaml' "$d/al.args")" "the .yaml workflow is passed"
 check 0 "$(grep -c '\*' "$d/al.args")" "no unexpanded glob is passed"
 
+# mk_real <name>: a scratch copy where the two checks below are the real scripts, over a minimal clean tree.
+mk_real() {
+  local d
+  d=$(mk_scratch "$1")
+  cp "$REPO_ROOT/scripts/check-versions.sh" "$REPO_ROOT/scripts/check-versions.py" "$REPO_ROOT/scripts/validate-manifest.sh" "$d/scripts/"
+  mkdir -p "$d/skills/scaffold/shared" "$d/skills/demo" "$d/.claude-plugin"
+  printf 'node major 24\nnode min 24.0\npython minor 3.14\npnpm 10.0.0\nnpm next ^16.0.0\n' > "$d/skills/scaffold/shared/versions.txt"
+  printf 'Built on Next.js 16.\n' > "$d/README.md"
+  printf -- '---\nname: demo\ndescription: demo\n---\n' > "$d/skills/demo/SKILL.md"
+  printf '{"name":"demo","version":"1.0.0","description":"d","author":{"name":"a"},"skills":"./skills/","homepage":"h","repository":"r","license":"MIT","keywords":["k"],"displayName":"Demo"}\n' > "$d/.claude-plugin/plugin.json"
+  printf '{"name":"demo","description":"d","owner":{"name":"a"},"plugins":[{"name":"demo","description":"d","source":"./","category":"c"}]}\n' > "$d/.claude-plugin/marketplace.json"
+  echo "$d"
+}
+
+echo "case 8: a clean tree passes the real version and manifest checks"
+d=$(mk_real c8)
+run_in "$d"
+check 0 "$RC" "exit 0"
+check 16 "$(count_lines '^ok ')" "sixteen ok lines"
+
+echo "case 8b: a version in prose newer than its pin"
+d=$(mk_real c8b)
+printf 'Built on Next.js 99.\n' > "$d/README.md"
+run_in "$d"
+check 1 "$RC" "exit 1"
+check 1 "$(count_lines '^FAIL.*check-versions.sh$')" "FAIL line names the version check"
+check 1 "$(count_lines 'prose says Next.js 99')" "the finding is shown"
+check 15 "$(count_lines '^ok ')" "the other fifteen ran"
+
+echo "case 8c: a doc-sync fault that fails only under strict mode"
+d=$(mk_real c8c)
+printf 'New in v2.0 of this tool.\n' > "$d/CONTRIBUTING.md"
+OUT=$(cd "$d" && PATH="$d/bin:$PATH" STRICT_DOC_SYNC=0 bash scripts/preflight.sh 2>&1)
+RC=$?
+check 1 "$RC" "exit 1, even with STRICT_DOC_SYNC=0 in the environment"
+check 1 "$(count_lines '^FAIL.*validate-manifest.sh')" "FAIL line names the manifest check"
+check 15 "$(count_lines '^ok ')" "the other fifteen ran"
+
 echo "case 7: the literal list in the real script"
 want=$(cat <<'WANT'
 bash scripts/lint-skills.sh skills/
+bash scripts/check-versions.sh
+STRICT_DOC_SYNC=1 bash scripts/validate-manifest.sh .claude-plugin
 bash scripts/install-shellcheck.sh --check
 shellcheck scripts/*.sh
 find skills/scaffold -path "skills/scaffold/*/template*" \( -name "*.sh" -o -name "*.envsh" \) -print0 | xargs -0 -r shellcheck --severity=warning || { echo "CI job validate-skills.yml: Scaffold template scripts parse and pass shellcheck"; exit 1; }
@@ -249,7 +289,7 @@ bash scripts/changelog-check.sh origin/main || { echo "CI job changelog-fragment
 WANT
 )
 got=$(sed -n "s/^run_check [^ ]* '\(.*\)'\$/\1/p" "$PREFLIGHT")
-check "$want" "$got" "fourteen commands, in order"
+check "$want" "$got" "sixteen commands, in order"
 
 echo
 echo "preflight.test.sh: $PASS passed, $FAIL failed"

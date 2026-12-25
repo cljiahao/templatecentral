@@ -4,7 +4,7 @@
 # and a pass here does not make a head mergeable.
 #
 # Usage: bash scripts/preflight.sh [--changed [<base-ref>]] [--body <file>]
-#   Runs the fourteen checks below in order, prints one `ok` or `FAIL` line per check with the seconds it took,
+#   Runs the sixteen checks below in order, prints one `ok` or `FAIL` line per check with the seconds it took,
 #   and runs every check even after one failed. A failed check also prints the last 15 lines of its output.
 #   --changed [<base-ref>]  after the checks, print (never run) the gates scripts/run-gates.sh selects for
 #                           the paths changed since the merge base of <base-ref> (default origin/main) and
@@ -19,7 +19,7 @@
 # Design: the list of checks is the literal list of `run_check` lines below, a closed allow-list. It is not
 #   read from the environment or from a file, there is no option or environment variable that skips or
 #   reorders a check, and an unknown argument is exit 2. A check whose script file (or program) is missing
-#   is a FAIL, never a skip. scripts/preflight.test.sh pins the list to these fourteen commands, in this order.
+#   is a FAIL, never a skip. scripts/preflight.test.sh pins the list to these sixteen commands, in this order.
 # Not caught: a change that edits this script itself (CI runs the change's own copy, so review covers it);
 #   a check that passes here and fails in CI because CI runs more (the full gate set, other tool versions;
 #   the versions of shellcheck and actionlint are the exception: they are pinned in scripts/shellcheck-version.txt
@@ -112,6 +112,8 @@ run_check() {
 }
 
 run_check scripts/lint-skills.sh 'bash scripts/lint-skills.sh skills/'
+run_check scripts/check-versions.sh 'bash scripts/check-versions.sh'
+run_check scripts/validate-manifest.sh 'STRICT_DOC_SYNC=1 bash scripts/validate-manifest.sh .claude-plugin'
 # The pinned shellcheck first: a local version that is not the one CI installs makes the checks below meaningless.
 run_check scripts/install-shellcheck.sh 'bash scripts/install-shellcheck.sh --check'
 run_check shellcheck 'shellcheck scripts/*.sh'
