@@ -335,7 +335,7 @@ fi
 # Gate manifest: every gate in .claude/gates.txt must be run by lefthook (when it names a command) and by each CI host's files.
 gates=".claude/gates.txt"
 [ -f "$gates" ] || { echo "verify-harness: $gates missing" >&2; exit 2; }
-code_of() { for f in "$@"; do if [ -f "$f" ]; then grep -vE '^[[:space:]]*#' "$f" || true; fi; done; }
+code_of() { for f in "$@"; do if [ -f "$f" ]; then grep -vE '^[[:space:]]*#' < "$f" || true; fi; done; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 # Every gate id this harness ships. A deleted gates.txt row cannot drop a gate, and test-harness-kit pins this list to the seeded gates.txt.
 required_gates="harness harnessbase docs testbudget secrets deps changelog comments duptests exclusions deadcode contract importlinter pysonar ratchet supplychain workflows envexample dockerfile workarounds licences sbom changesize bundle testcount redonbase diffcover duplication smoke"
@@ -367,7 +367,81 @@ gate_file_ok() {
 }
 hook_text=$(code_of lefthook.yml)
 gh_text=$(code_of .github/workflows/ci.yml)
-az_text=$(code_of azure-pipelines.yml azure-pipelines/protostar-gates.yml azure-pipelines/protostar-code-gates.yml azure-pipelines/protostar-test-gates.yml)
+# With an azure-pipelines.yml, a file's text counts only when an active template: line in an entry point, or in a file it includes, names that file. The entry points are azure-pipelines.yml and any other tracked YAML file of the project whose template: line names a gate file. Paths resolve as Azure does: from the including file's folder, or from the repository root with a leading /.
+# Not caught: an include under a false condition or in a disabled job; includes in another repository or in files outside the project folder; a pipeline file the server never runs; script text whose block indicator is on the next line, has an anchor or tag, or is a multi-line quoted string is read as pipeline text; flow-style or quoted template keys and a value on the next line are not read as includes. With no azure-pipelines.yml the three gate files count as they are.
+az_gate_files=(azure-pipelines/protostar-gates.yml azure-pipelines/protostar-code-gates.yml azure-pipelines/protostar-test-gates.yml)
+# The value of each active template: line; comments and the bodies of block scalars (script text) are skipped.
+az_includes() {
+  LC_ALL=C awk '
+    { sub(/\r$/, ""); if (NR == 1) sub(/^\357\273\277/, "") }
+    block { match($0, /^ */); if ($0 ~ /^[ \t]*$/ || RLENGTH > col) next; block = 0 }
+    /^[ \t]*#/ { next }
+    /(:|-)[ \t]+[|>][0-9+-]*[ \t]*(#.*)?$/ { match($0, /^[ -]*/); col = RLENGTH; block = 1; next }
+    /^[ \t]*(-[ \t]+)?template[ \t]*:[ \t]/ {
+      sub(/^[ \t]*(-[ \t]+)?template[ \t]*:[ \t]+/, ""); sub(/[ \t]+#.*$/, ""); sub(/[ \t]+$/, "")
+      if ($0 ~ /^".*"$/ || $0 ~ /^\047.*\047$/) $0 = substr($0, 2, length($0) - 2)
+      print
+    }
+  ' < "$1"
+}
+# git as it is in this folder: a hook of a linked worktree exports GIT_DIR, which moves the top of the tree here, and pathspec variables change what a pattern matches.
+az_git() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS git "$@"; }
+# az_resolve <including file> <value>: sets az_path to the project path of a regular file that is not reached through a symlink, or to nothing (another repository, a variable, outside the project). The walk is in repository coordinates: az_prefix is the project's folder in the repository ("app/") and az_up leads from the project to the repository root ("../").
+az_resolve() {
+  local v=$2 p part out="" IFS=/
+  az_path=""
+  case "$v" in *@self) v=${v%@self} ;; *@* | *'$'*) return 0 ;; esac
+  case "$v" in
+    /*) p=${v#/} ;;
+    *) case "$1" in */*) p=$az_prefix${1%/*}/$v ;; *) p=$az_prefix$v ;; esac ;;
+  esac
+  set -f
+  for part in $p; do
+    case "$part" in
+      "" | .) ;;
+      ..)
+        if [ -z "$out" ]; then set +f; return 0; fi
+        case "$out" in */*) out=${out%/*} ;; *) out="" ;; esac ;;
+      *)
+        out=${out:+$out/}$part
+        if [ -L "$az_up$out" ]; then set +f; return 0; fi ;;
+    esac
+  done
+  set +f
+  case "$out" in "$az_prefix"*) out=${out#"$az_prefix"} ;; *) return 0 ;; esac
+  if [ -f "$out" ]; then az_path=$out; fi
+}
+# az_add <file>: counts a file's text once.
+az_add() {
+  if ! in_list "$az_seen" "$1"; then az_seen="$az_seen$1$nl"; az_files+=("$1"); fi
+}
+az_seen=$nl; az_on=""; az_prefix=""; az_up=""
+if [ -f azure-pipelines.yml ]; then
+  az_on=1; az_files=(); ai=0
+  az_prefix=$(az_git rev-parse --show-prefix 2>/dev/null) || az_prefix=""
+  az_up=$(az_git rev-parse --show-cdup 2>/dev/null) || az_up=""
+  az_add azure-pipelines.yml
+  # A second pipeline: a tracked YAML file with an include that resolves to a gate file. One git grep finds the candidates; .claude/ holds the base snapshot, not pipelines.
+  gate_nl="$nl$(printf '%s\n' "${az_gate_files[@]}")$nl"
+  while IFS= read -r -d '' af; do
+    if in_list "$gate_nl" "$af" || [ -L "$af" ] || [ ! -f "$af" ]; then continue; fi
+    while IFS= read -r av; do
+      az_resolve "$af" "$av"
+      if [ -n "$az_path" ] && in_list "$gate_nl" "$az_path"; then az_add "$af"; break; fi
+    done < <(az_includes "$af")
+  done < <(az_git grep -z -l -F --no-color --no-full-name --no-recurse-submodules -e protostar-gates.yml -e protostar-code-gates.yml -e protostar-test-gates.yml -- '*.yml' '*.yaml' ':(exclude).claude' 2>/dev/null)
+  while [ "$ai" -lt "${#az_files[@]}" ]; do
+    af=${az_files[$ai]}; ai=$((ai + 1))
+    while IFS= read -r av; do
+      az_resolve "$af" "$av"
+      if [ -n "$az_path" ]; then az_add "$az_path"; fi
+    done < <(az_includes "$af")
+  done
+  az_text=$(code_of "${az_files[@]}")
+else
+  az_text=$(code_of "${az_gate_files[@]}")
+  if [ -n "$az_text" ]; then az_on=1; fi
+fi
 listed=0
 # The language helpers a stack ships are fixed by its stack (the same HEAD-read value as above): fastapi ships the Python readers, the TypeScript stacks ship the TypeScript ones.
 case "$stack" in
@@ -416,7 +490,13 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
   done
   if [ "$lh" != "-" ] && [ -n "$hook_text" ] && ! has "$hook_text" "$lh"; then echo "GATE MISSING: $gid is not run by lefthook.yml (expects '$lh')" >&2; drift=1; fi
   if [ "$ci" != "-" ] && [ -n "$gh_text" ] && ! has "$gh_text" "$ci"; then echo "GATE MISSING: $gid is not run by .github/workflows/ci.yml (expects '$ci')" >&2; drift=1; fi
-  if [ "$ci" != "-" ] && [ -n "$az_text" ] && ! has "$az_text" "$ci"; then echo "GATE MISSING: $gid is not run by the Azure pipeline files (expects '$ci')" >&2; drift=1; fi
+  if [ "$ci" != "-" ] && [ -n "$az_on" ] && ! has "$az_text" "$ci"; then
+    hint=""
+    for gf in "${az_gate_files[@]}"; do
+      if ! in_list "$az_seen" "$gf" && has "$(code_of "$gf")" "$ci"; then hint="; $gf runs it but no pipeline includes that file: add '- template: /$az_prefix$gf' to the pipeline that runs your checks"; break; fi
+    done
+    echo "GATE MISSING: $gid is not run by the Azure pipeline files (expects '$ci')$hint" >&2; drift=1
+  fi
 done < "$gates"
 # Every gate a CI file invokes by id must still be listed, so deleting a manifest row cannot silently drop a gate.
 used_rc=0

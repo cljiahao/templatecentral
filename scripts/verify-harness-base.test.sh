@@ -19,6 +19,8 @@ has() { if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)
 T=$(mktemp -d "${TMPDIR:-/tmp}/verify-harness-base.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# No background maintenance in any fixture: it rewrites .git while a fixture is being copied.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false
 sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1" | cut -d' ' -f1; else sha256sum -- "$1" | cut -d' ' -f1; fi; }
 
 # Files under the manifest: the ones the refresh hashes (scripts/, .claude/) and two root files the guarded pattern names.
@@ -747,6 +749,210 @@ printf '# edited\n' >> "$D/scripts/gate-baseline.sh"
 commit_all "$D"
 run_base; check 1 "$EC" "probe 12n: a prune plus an edited harness file is refused ($OUT)"
 has "CHANGED vs base: scripts/gate-baseline.sh" "$OUT" "probe 12n: names the edited file"
+
+# Azure include probes. Threat model: a gate file that sits in the repository while no pipeline includes it. Fixtures are real scaffolds made by tc-copy.sh.
+SHARED="$REPO_ROOT/skills/scaffold/shared"
+GATEF=(azure-pipelines/protostar-gates.yml azure-pipelines/protostar-code-gates.yml azure-pipelines/protostar-test-gates.yml)
+# az_scaffold <stack> <host>: a committed scaffold of that stack with that CI host. Sets D.
+az_scaffold() {
+  local part
+  D="$T/az-$1-$2"; mkdir -p "$D"
+  for part in stack base agents settings late; do TC_STACK=$1 TC_PART=$part bash "$SHARED/tc-copy.sh" "$D" > /dev/null 2>&1; done
+  TC_STACK=$1 TC_PART=ci TC_CI=$2 bash "$SHARED/tc-copy.sh" "$D" > /dev/null 2>&1
+  TC_STACK=$1 TC_PART=manifest bash "$SHARED/tc-copy.sh" "$D" > /dev/null 2>&1
+  (cd "$D" && git init -q -b main . && git add -A && git commit -q -m scaffold)
+}
+# az_run: verify-harness on the working tree. Sets OUT, EC and MISS (the Azure gates reported missing, sorted, one line).
+az_run() {
+  OUT=$(cd "$D" && bash .claude/verify-harness.sh 2>&1); EC=$?
+  MISS=$(printf '%s\n' "$OUT" | sed -n 's/^GATE MISSING: \([a-z]*\) is not run by the Azure.*/\1/p' | sort | tr '\n' ' ')
+}
+# az_copy <name>: a fresh copy of the scaffold in $AZBASE. Sets D.
+az_cp() { cp -Rp "$1" "$2" || { echo "verify-harness-base.test.sh: fixture copy of $1 failed" >&2; exit 2; }; }
+az_copy() { D="$T/$1"; az_cp "$AZBASE" "$D"; }
+# az_pipe <line>...: the project's own root pipeline, one line per argument, with its manifest hash kept current so only the include check can fail.
+az_pipe() {
+  local old new
+  old=$(sha "$D/azure-pipelines.yml")
+  printf '%s\n' "$@" > "$D/azure-pipelines.yml"
+  new=$(sha "$D/azure-pipelines.yml")
+  sed "s/$old/$new/" "$D/.claude/harness.json" > "$D/x.json" && mv "$D/x.json" "$D/.claude/harness.json"
+}
+INC_G='  - template: azure-pipelines/protostar-gates.yml'
+INC_C='  - template: azure-pipelines/protostar-code-gates.yml'
+INC_T='  - template: azure-pipelines/protostar-test-gates.yml'
+TS_LATE='deadcode diffcover duplication testcount '
+PY_LATE='deadcode diffcover duplication importlinter testcount '
+
+for st in nextjs vite-react nestjs fastapi; do
+  az_scaffold "$st" azure
+  az_run; check 0 "$EC" "az probe a ($st): the seeded pipeline passes ($OUT)"
+  AZBASE=$D
+  late=$TS_LATE; if [ "$st" = fastapi ]; then late=$PY_LATE; fi
+  az_copy "azb-$st"; az_pipe 'steps:' "$INC_G"
+  az_run; check 1 "$EC" "az probe b ($st): only the gates file included is refused ($OUT)"
+  check "$late" "$MISS" "az probe b ($st): the code and test gates are missing"
+  has "- template: /azure-pipelines/protostar-code-gates.yml" "$OUT" "az probe b ($st): says to include the code gates"
+  has "- template: /azure-pipelines/protostar-test-gates.yml" "$OUT" "az probe b ($st): says to include the test gates"
+  az_pipe 'steps:' "$INC_G" "$INC_C" "$INC_T"
+  az_run; check 0 "$EC" "az probe c ($st): all three included passes ($OUT)"
+done
+
+AZBASE="$T/az-fastapi-azure"
+az_copy azd; az_pipe 'steps:' '  # - template: azure-pipelines/protostar-gates.yml' "$INC_C" "$INC_T"
+az_run; check 1 "$EC" "az probe d: a commented include is refused"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe d: the gates file does not count"
+
+az_copy aze; az_pipe 'steps:' "$INC_C" "$INC_T" \
+  '  - bash: echo azure-pipelines/protostar-gates.yml' \
+  '    displayName: "template: azure-pipelines/protostar-gates.yml"' \
+  '  - bash: |' \
+  '      cat <<EOF' \
+  '      - template: azure-pipelines/protostar-gates.yml' \
+  '      template: azure-pipelines/protostar-gates.yml' \
+  '      EOF' \
+  '    displayName: x'
+az_run; check 1 "$EC" "az probe e: a name in a displayName or script is refused"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe e: the gates file does not count"
+
+for form in dq sq dot slash spaces comment crlf self extends; do
+  az_copy "azf-$form"
+  g=azure-pipelines/protostar-gates.yml
+  case "$form" in
+    dq) line="  - template: \"$g\"" ;;
+    sq) line="  - template: '$g'" ;;
+    dot) line="  - template: ./$g" ;;
+    slash) line="  - template: /$g" ;;
+    spaces) line="  -   template :    $g   " ;;
+    comment) line="  - template: $g # the gates" ;;
+    self) line="  - template: $g@self" ;;
+    extends) line="  template: $g" ;;
+    crlf) line="$INC_G"$'\r' ;;
+  esac
+  az_pipe 'steps:' "$line" "$INC_C" "$INC_T"
+  az_run; check 0 "$EC" "az probe f ($form): the include counts ($OUT)"
+done
+
+az_copy azg; mkdir -p "$D/pipelines/sub"
+printf 'steps:\n  - template: sub/more.yml\n  - template: /azure-pipelines/protostar-code-gates.yml\n' > "$D/pipelines/quality.yml"
+printf 'steps:\n  - template: ../../azure-pipelines/protostar-gates.yml\n  - template: ../../azure-pipelines/protostar-test-gates.yml\n' > "$D/pipelines/sub/more.yml"
+az_pipe 'steps:' '  - template: pipelines/quality.yml'
+az_run; check 0 "$EC" "az probe g: nested includes through repository files pass ($OUT)"
+
+az_copy azh; rm -f "$D/azure-pipelines.yml"
+az_run; check "" "$MISS" "az probe h: with no azure-pipelines.yml the gate files count as before"
+az_scaffold nextjs github
+az_run; check 0 "$EC" "az probe h: a GitHub-only project is unchanged ($OUT)"
+
+az_copy azi; mkdir -p "$D/pipelines"
+printf 'steps:\n  - template: b.yml\n' > "$D/pipelines/a.yml"
+printf 'steps:\n  - template: a.yml\n  - template: b.yml\n  - template: /azure-pipelines.yml\n' > "$D/pipelines/b.yml"
+az_pipe 'steps:' '  - template: pipelines/a.yml' "$INC_G" "$INC_C" "$INC_T"
+az_run; check 0 "$EC" "az probe i: an include cycle ends ($OUT)"
+
+for form in outside symlink linkdir otherrepo expression missing; do
+  az_copy "azj-$form"; mkdir -p "$T/outside-$form"
+  cp "$D/azure-pipelines/protostar-gates.yml" "$T/outside-$form/g.yml"
+  case "$form" in
+    outside) line="  - template: ../outside-$form/g.yml" ;;
+    symlink) ln -s "$T/outside-$form/g.yml" "$D/link.yml"; line='  - template: link.yml' ;;
+    linkdir) ln -s "$T/outside-$form" "$D/linked"; line='  - template: linked/g.yml' ;;
+    otherrepo) line='  - template: azure-pipelines/protostar-gates.yml@templates' ;;
+    expression) line="  - template: \${{ variables.dir }}/protostar-gates.yml" ;;
+    missing) line='  - template: nope.yml' ;;
+  esac
+  az_pipe 'steps:' "$line" "$INC_C" "$INC_T"
+  az_run; check 1 "$EC" "az probe j ($form): not counted, no crash ($OUT)"
+  has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe j ($form): the gates are missing"
+done
+
+az_copy azk; az_pipe '# nothing here'
+az_run; check 1 "$EC" "az probe k: a pipeline that is all comments is refused ($OUT)"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe k: the gates are missing"
+
+# A root pipeline that only deploys, with the checks in a second tracked pipeline file.
+az_second() { # az_second <line>...: pipelines/ci.yml with these lines, tracked; the root pipeline deploys only
+  mkdir -p "$D/pipelines"; printf '%s\n' "$@" > "$D/pipelines/ci.yml"
+  az_pipe 'steps:' '  - bash: ./deploy.sh'
+}
+UP_G='  - template: ../azure-pipelines/protostar-gates.yml'
+UP_C='  - template: /azure-pipelines/protostar-code-gates.yml'
+UP_T='  - template: ../azure-pipelines/protostar-test-gates.yml'
+az_copy azl; az_second 'steps:' "$UP_G" "$UP_C" "$UP_T"; (cd "$D" && git add pipelines)
+az_run; check 0 "$EC" "az probe l: a second tracked pipeline that includes the gates passes ($OUT)"
+az_copy azm; az_second 'steps:' "$UP_G"; (cd "$D" && git add pipelines)
+az_run; check 1 "$EC" "az probe m: a second pipeline with only the gates file is refused ($OUT)"
+check "$PY_LATE" "$MISS" "az probe m: the code and test gates are missing"
+has "to the pipeline that runs your checks" "$OUT" "az probe m: the hint"
+az_copy azn; az_second '# - template: ../azure-pipelines/protostar-gates.yml' 'steps:' \
+  '  - bash: echo ../azure-pipelines/protostar-code-gates.yml' \
+  '    displayName: "template: ../azure-pipelines/protostar-test-gates.yml"' \
+  '  - bash: |' \
+  '      - template: ../azure-pipelines/protostar-gates.yml' \
+  '    displayName: x'
+(cd "$D" && git add pipelines)
+az_run; check 1 "$EC" "az probe n: names in a comment, displayName or script are not an entry point ($OUT)"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe n: the gates are missing"
+az_copy azo; az_second 'steps:' "$UP_G" "$UP_C" "$UP_T"
+az_run; check 1 "$EC" "az probe o: an untracked pipeline file does not count ($OUT)"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe o: the gates are missing"
+# The base snapshot holds a copy of the root pipeline; it is not a pipeline the project runs.
+az_copy azp; mkdir -p "$D/.claude/.harness-base"
+printf 'steps:\n  - template: /azure-pipelines/protostar-gates.yml\n' > "$D/.claude/.harness-base/azure-pipelines.yml"
+(cd "$D" && git add -f .claude/.harness-base); az_pipe 'steps:' '  - bash: ./deploy.sh'
+az_run; check 1 "$EC" "az probe p: the base snapshot is not an entry point ($OUT)"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe p: the gates are missing"
+
+# A project in a subfolder (mono/app): a leading / is the repository root, as Azure reads it.
+MONO="$T/mono"; mkdir -p "$MONO"; az_cp "$AZBASE" "$MONO/app"; rm -rf "$MONO/app/.git"
+echo 'fastapi' >> "$MONO/app/requirements.txt" # the stack comes from the project's files when it is not at the repository root
+(cd "$MONO" && git init -q -b main . && git add -A && git commit -q -m scaffold)
+az_sub() { rm -rf "${T:?}/$1"; az_cp "$MONO" "$T/$1"; D="$T/$1/app"; }
+az_sub azs-control; az_run; check 0 "$EC" "az probe q (control): the seeded pipeline passes in a subfolder ($OUT)"
+for form in slash relative updown; do
+  az_sub "azs-$form"
+  case "$form" in slash) pre=/app/ ;; relative) pre= ;; updown) pre=../app/ ;; esac
+  az_pipe 'steps:' "  - template: ${pre}azure-pipelines/protostar-gates.yml" "  - template: ${pre}azure-pipelines/protostar-code-gates.yml" "  - template: ${pre}azure-pipelines/protostar-test-gates.yml"
+  az_run; check 0 "$EC" "az probe q ($form): a subfolder project's include counts ($OUT)"
+done
+az_sub azs-root; az_cp "$D/azure-pipelines" "$D/../azure-pipelines"
+az_pipe 'steps:' '  - template: /azure-pipelines/protostar-gates.yml' '  - template: /azure-pipelines/protostar-code-gates.yml' '  - template: /azure-pipelines/protostar-test-gates.yml'
+az_run; check 1 "$EC" "az probe q (root): /azure-pipelines from a subfolder is the repository root's ($OUT)"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe q (root): the gates are missing"
+has "- template: /app/azure-pipelines/protostar-gates.yml" "$OUT" "az probe q (root): the hint names the repository path"
+az_sub azs-second; az_second 'steps:' "$UP_G" '  - template: /app/azure-pipelines/protostar-code-gates.yml' "$UP_T"; (cd "$D" && git add pipelines)
+az_run; check 0 "$EC" "az probe q (second): a second pipeline counts in a subfolder project ($OUT)"
+for form in outside symlink linkdir linkup; do
+  az_sub "azs-$form"; mkdir -p "$T/out-$form"; cp "$D/azure-pipelines/protostar-gates.yml" "$T/out-$form/g.yml"
+  case "$form" in
+    outside) line="  - template: ../../out-$form/g.yml" ;;
+    symlink) ln -s "$T/out-$form/g.yml" "$D/link.yml"; line='  - template: /app/link.yml' ;;
+    linkdir) ln -s "$T/out-$form" "$D/linked"; line='  - template: linked/g.yml' ;;
+    linkup) ln -s app "$D/../alias"; line='  - template: /alias/azure-pipelines/protostar-gates.yml' ;;
+  esac
+  az_pipe 'steps:' "$line" "  - template: azure-pipelines/protostar-code-gates.yml" "  - template: azure-pipelines/protostar-test-gates.yml"
+  az_run; check 1 "$EC" "az probe r ($form): not counted in a subfolder project ($OUT)"
+  has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe r ($form): the gates are missing"
+done
+
+# The user's git environment, git config and file names do not change the result.
+# A commit hook of a linked worktree runs with GIT_DIR set.
+az_sub azt; az_pipe 'steps:' '  - template: /app/azure-pipelines/protostar-gates.yml' '  - template: /app/azure-pipelines/protostar-code-gates.yml' '  - template: /app/azure-pipelines/protostar-test-gates.yml'; (cd "$D/.." && git commit -q -am root-paths && git worktree add -q -b wt "$T/azt-wt") || { echo "verify-harness-base.test.sh: git worktree add failed" >&2; exit 2; }
+printf '#!/usr/bin/env bash\ncd app && bash .claude/verify-harness.sh > "%s/azt.out" 2>&1\n' "$T" > "$D/../.git/hooks/pre-commit"; chmod +x "$D/../.git/hooks/pre-commit"
+(cd "$T/azt-wt" && git commit -q --allow-empty -m probe > /dev/null 2>&1); check 0 "$?" "az probe s: the pre-commit hook of a linked worktree passes ($(cat "$T/azt.out" 2>&1))"
+az_copy azu; az_second 'steps:' "$UP_G" "$UP_C" "$UP_T"; (cd "$D" && git add pipelines && git config color.ui always)
+az_run; check 0 "$EC" "az probe t: color.ui=always ($OUT)"
+az_sub azv; az_second 'steps:' "$UP_G" '  - template: /app/azure-pipelines/protostar-code-gates.yml' "$UP_T"; (cd "$D" && git add pipelines && git config grep.fullName true)
+az_run; check 0 "$EC" "az probe u: grep.fullName=true in a subfolder project ($OUT)"
+az_copy azw; az_second 'steps:' "$UP_G" "$UP_C" "$UP_T"; (cd "$D" && git add pipelines)
+export GIT_LITERAL_PATHSPECS=1; az_run; unset GIT_LITERAL_PATHSPECS
+check 0 "$EC" "az probe v: GIT_LITERAL_PATHSPECS=1 ($OUT)"
+# -b.yml also runs the test gates itself, so its own text must be read.
+for name in 'a=b.yml' '-b.yml'; do
+  az_copy "azx-${name%.yml}"; printf '%s\n' 'steps:' '  - template: azure-pipelines/protostar-gates.yml' '  - template: azure-pipelines/protostar-code-gates.yml' '  - bash: bash .claude/ci-gates.sh testcount' '  - bash: bash .claude/ci-gates.sh diffcover main' > "$D/$name"
+  (cd "$D" && git add -- "$name"); az_pipe 'steps:' '  - bash: ./deploy.sh'
+  az_run; check 0 "$EC" "az probe w ($name): a second pipeline with this name passes ($OUT)"
+done
 
 [ "$FAIL" -eq 0 ] && echo "verify-harness-base.test.sh: $PASS checks passed" || echo "verify-harness-base.test.sh: $FAIL failed, $PASS passed"
 [ "$FAIL" -eq 0 ]
