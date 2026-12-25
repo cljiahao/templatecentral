@@ -3,7 +3,7 @@
      prereq: Phase 3 A step 3 on an adopted project, before Phase 4 runs a gate. Do not invoke this file directly — it is loaded at runtime by the protostar:migrate skill. -->
 # Adopt route: install, ignore files and docs
 
-Run these in order: steps 1 to 10 and 12 (fastapi: 1 to 10) before Phase 4 Step 4f, because the manifest records only the files present then; 10a and 11 say when they run. Values come from `<skill-dir>/../scaffold/<stack>/template/`; never loosen one. Keep every key the project already has.
+Run these in order: steps 1 to 10, plus step 12 except on fastapi, before Phase 4 Step 4f, because the manifest records only the files present then; 10a and 11 say when they run. Values come from `<skill-dir>/../scaffold/<stack>/template/`; never loosen one. Keep every key the project already has.
 
 One signal picks the flow: a project with `.claude/harness.json` is refreshed (`harness-refresh.md`), one without it is adopted (this file). `--route adopt|scaffold` never chooses between those two flows. When the manifest records no route or does not exist yet, it sets how the refresh treats the project: with `adopt`, `--apply` also runs the adopt part, records a coverage floor when none is recorded and counts a first apply as one. A route the manifest records is final, and `--route` against it is refused.
 
