@@ -60,7 +60,7 @@ Detect the stack as `detect_stack` in `<skill-dir>/general/harness-refresh.sh` d
 
 If multiple signals found (likely a monorepo root) → ask the user: "Which project
 should be adopted first — frontend or backend? Please provide the subdirectory path."
-Re-run detection there; Phases 2 and 3 then work in that subdirectory, not the original working directory.
+Re-run detection there; Phases 2 and 3 then work in that subdirectory, not the original working directory. **Project in a subfolder.** If `git rev-parse --show-prefix` in the project directory prints anything (several stacks were found, or this skill runs inside a subfolder), tell the user this before the Phase 2 decision. `verify-harness.sh --base`, which checks that a change did not weaken the seeded gate files compared with the base branch, reads paths from the repository root, so here it finds nothing to compare and exits 0 whatever changed. `check-harness-base.sh` stops with exit 2 and "not supported" once the base commit holds the harness. Recommend a project at the repository root if they need that protection.
 
 If no signals found → tell the user: "Unsupported stack: no nestjs, nextjs, vite-react or fastapi project found in this directory.
 Protostar adopts only those four (a Flask, Django or any other framework is not supported). Run this skill from the project directory, not a parent folder." Write nothing and exit.
