@@ -397,8 +397,9 @@ d="$T/az-722"; az_scaffold "$d" nestjs
 git -C "$d" rm -q azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml
 printf '# our own note\n' >> "$d/azure-pipelines.yml"; git -C "$d" commit -qam kept
 refresh "$T/new" "$d"
-has "include azure-pipelines/protostar-code-gates.yml in the job that installs the dependencies" "$OUT" "pipes 10: the code gates include is named with its job"
-has "azure-pipelines/protostar-test-gates.yml in the job that writes the coverage report" "$OUT" "pipes 10: the test gates include is named with its job"
+has "only when bash .claude/verify-harness.sh prints GATE MISSING and names it" "$OUT" "pipes 10: the include is conditional on verify-harness"
+has "normally lint, not gates" "$OUT" "pipes 10: the code gates job is the one with the dev tools"
+has "the protostar-gates.yml step stays last in its job" "$OUT" "pipes 10: the gates step position is said"
 rm "$d"/azure-pipelines.yml.*-new; commit_all_in "$d" first
 OUT=$(PATH=$RP bash "$T/new/skills/migrate/general/harness-refresh.sh" "$d" 2>&1)
 has "include azure-pipelines/protostar-code-gates.yml" "$OUT" "pipes 10: a later run still says it while the old name is wired"

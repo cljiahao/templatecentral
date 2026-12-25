@@ -427,7 +427,7 @@ $plan
 TC_PLAN
 
 # Said for a kept pipeline: the gates file alone no longer carries every gate.
-AZ_INCLUDE="include azure-pipelines/protostar-code-gates.yml in the job that installs the dependencies, after the install, and azure-pipelines/protostar-test-gates.yml in the job that writes the coverage report, after that step"
+AZ_INCLUDE="include azure-pipelines/protostar-code-gates.yml or protostar-test-gates.yml only when bash .claude/verify-harness.sh prints GATE MISSING and names it: the code gates in the job that installs the dev tools (FastAPI: the job that installs requirements-dev.txt, normally lint, not gates), the test gates after the step that writes the coverage report; the protostar-gates.yml step stays last in its job"
 # pipeline_wired <rel> <plan|disk>: succeeds when a line of a pipeline file still names the Azure steps template <rel>, or a pipeline
 # file cannot be read (fail closed); WIRED_AT then says where. The whole repository is read, because a pipeline above the project folder can include it.
 # "plan" skips an azure-pipelines.yml that this refresh is about to rewrite; "disk" reads every file as it now is. A settled (--keep) pipeline is read in both.

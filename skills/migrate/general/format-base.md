@@ -5,10 +5,16 @@
 
 Do this before any other adoption step, before Phase 3 A step 1 of an adoption, and before the `--apply` of a refresh. The seeded format check (`prettier --check .`, `ruff format --check`) has no baseline, and inside the adoption pull request the comments gate and diff-cover judge every reformatted line as changed. So the formatting lands on the base in a pull request that holds only formatting, and the adoption branch is cut after it. A project that already passes the check, or whose run below changes nothing, skips this section.
 
+**On a refresh** the base still runs the old harness, which refuses a push that changes a file it guards. TypeScript: check and format only the paths of the `prettier --check` call in the `check` script, and leave out every file `.claude/harness.json` records or the old base check guards, with the command under step 2. A left-out file the check still names after the refresh: tell the user. Never bypass a hook or regenerate the harness to push formatting.
+
 1. Cut a formatting branch from the base with a clean tree.
 2. TypeScript stacks: install what the project has, without changing its lockfile (`pnpm install --frozen-lockfile`, or the frozen install of the package manager it uses). Then format with an ignore list that keeps lockfiles and build output out: the project's `.prettierignore`, or the stack's when it has none (the one adoption writes). A project without prettier uses `pnpm dlx prettier@<range>` (the range `template/package.json` holds) in place of `pnpm exec prettier`.
    ```bash
    ig=.prettierignore; [ -f "$ig" ] || ig="<skill-dir>/../scaffold/<stack>/template/.prettierignore"; tmp=$(mktemp ./.tc-format-ignore.XXXXXX) && { for f in .gitignore "$ig"; do [ -f "$f" ] && { cat "$f"; echo; }; done; printf '%s\n' pnpm-lock.yaml package-lock.json npm-shrinkwrap.json yarn.lock bun.lock '.tc-format-ignore.*'; } > "$tmp" && pnpm exec prettier --ignore-path "$tmp" --write .; rm -f "$tmp"
+   ```
+   On a refresh use this one, with the paths of the `check` script's `prettier --check` call, quoted as written there:
+   ```bash
+   ig=.prettierignore; [ -f "$ig" ] || ig="<skill-dir>/../scaffold/<stack>/template/.prettierignore"; tmp=$(mktemp ./.tc-format-ignore.XXXXXX) && { for f in .gitignore "$ig"; do [ -f "$f" ] && { cat "$f"; echo; }; done; printf '%s\n' pnpm-lock.yaml package-lock.json npm-shrinkwrap.json yarn.lock bun.lock '.tc-format-ignore.*'; grep -o '"path": *"[^"]*"' .claude/harness.json | cut -d'"' -f4; if [ -f scripts/gate-ratchet.sh ]; then bash scripts/gate-ratchet.sh --list-guarded HEAD | awk -F'\t' '$3 == 1 { print $2 }'; fi; } > "$tmp" && pnpm exec prettier --ignore-path "$tmp" --write <paths>; rm -f "$tmp"
    ```
 3. fastapi: use the project's `ruff`. A project without it uses `uvx --from '<spec>' ruff` in place of `ruff`, where `<spec>` is the `ruff` line of `<skill-dir>/../scaffold/fastapi/template/requirements-dev.txt`. Format the paths CI checks, from the project root (with no test folder the script prints one line and only `src/` is formatted; app code that adoption will move into `src/` is named here too):
    ```bash
