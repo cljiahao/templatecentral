@@ -77,12 +77,19 @@ check "settings control: naive mv drops the project hook" False "$(jq_py "$dn/.c
 cp "$TPL_TS" "$f.templatecentral-new"; cp "$f" "$T/once.json"
 run "$d" .claude/settings.json >/dev/null; check "settings: idempotent" "$(sha "$T/once.json")" "$(sha "$f")"
 # a merge that changes no byte reviews nothing for the next refresh: it prints the --keep command
-keepcmd="harness-refresh.sh\" \"$d\" --keep .claude/settings.json"
+keepcmd="--keep .claude/settings.json (then run --apply again)"
 absent "settings: a merge that changes the file prints no --keep command" "--keep" "$out"
 cp "$TPL_TS" "$f.templatecentral-new"
 out2=$(run "$d" .claude/settings.json); check "settings: unchanged merge exits 0" 0 $?
 check "settings: unchanged merge leaves the file" "$(sha "$T/once.json")" "$(sha "$f")"
 contains "settings: unchanged merge prints the --keep command" "$keepcmd" "$out2"
+# the printed command pastes back as written: a path with a space, a $, a backtick and a quote stays one argument
+dq=$(fixture 'q $x `y` "z' .claude/settings.json "$T/once.json" "$TPL_TS")
+line=$(run "$dq" .claude/settings.json | grep 'To settle it, run: ')
+line=${line#*To settle it, run: }; line=${line%" (then run --apply again)"}
+eval "set -- $line"
+check "settings: printed command names the refresh script" "$ROOT/skills/migrate/general/harness-refresh.sh" "${2-}"
+check "settings: printed command keeps the project path whole" "$dq" "${3-}"
 
 # a project variant of a seeded hook is replaced by the template's and named
 python3 - "$T/proj-settings.json" "$T/variant.json" <<'PY'

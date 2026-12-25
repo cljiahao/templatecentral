@@ -43,7 +43,7 @@ Scaffold a new Next.js project at ~/projects/my-app
 
 Claude generates every file, installs dependencies, runs the verification gates and writes `AGENTS.md`. No stack in mind? Say *"scaffold me a new app"*. Claude asks a couple of use-case questions and recommends one of the four.
 
-Update later with `claude plugin update protostar`. This updates the plugin only. In a project it already seeded, ask Claude to run `protostar:migrate` to refresh the harness, then merge any `.protostar-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)). On Azure the ratchet is a step inside a gates job, so that job goes red and the steps after it in it do not run, and the owner runs the pre-push `verify` check locally before merging.
+Update later with `claude plugin update protostar`. This updates the plugin only. In a project it already seeded, ask Claude to run `protostar:migrate` to refresh the harness, then merge any `.protostar-new` files. Refreshing a project that is on 8.0.0 turns its `gate-ratchet` job red: the owner must review the refresh and merge it with the job red ([why](skills/migrate/general/harness-refresh.md)). On Azure the ratchet is the last step of its job, so only that step should be red.
 
 <!-- BEGIN:rename-upgrade-steps -->
 **Installed it as `templatecentral`?** The plugin is now `protostar`, and its skills are `protostar:<skill>`. Run these one at a time, not joined with `&&`:

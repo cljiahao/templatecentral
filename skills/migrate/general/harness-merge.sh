@@ -155,7 +155,7 @@ finish() {
   fi
   # No byte changed, so the next refresh sees no review and reports MODIFIED again; --keep records the decision.
   if [ "$same" -eq 1 ]; then
-    echo "No byte of $REL changed, so the next refresh would report it MODIFIED again. To settle it, run: bash \"$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/harness-refresh.sh\" \"$PROJ\" --keep $REL"
+    printf 'No byte of %s changed, so the next refresh would report it MODIFIED again. To settle it, run: bash %q %q --keep %s (then run --apply again)\n' "$REL" "$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/harness-refresh.sh" "$PROJ" "$REL"
   fi
 }
 
