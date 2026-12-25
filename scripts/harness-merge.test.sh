@@ -84,6 +84,7 @@ out2=$(run "$d" .claude/settings.json); check "settings: unchanged merge exits 0
 check "settings: unchanged merge leaves the file" "$(sha "$T/once.json")" "$(sha "$f")"
 contains "settings: unchanged merge prints the --keep command" "$keepcmd" "$out2"
 # the printed command pastes back as written: a path with a space, a $, a backtick and a quote stays one argument
+# shellcheck disable=SC2016  # the literal $x and `y` are the point of this path
 dq=$(fixture 'q $x `y` "z' .claude/settings.json "$T/once.json" "$TPL_TS")
 line=$(run "$dq" .claude/settings.json | grep 'To settle it, run: ')
 line=${line#*To settle it, run: }; line=${line%" (then run --apply again)"}
