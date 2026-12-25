@@ -367,7 +367,63 @@ gate_file_ok() {
 }
 hook_text=$(code_of lefthook.yml)
 gh_text=$(code_of .github/workflows/ci.yml)
-az_text=$(code_of azure-pipelines.yml azure-pipelines/protostar-gates.yml azure-pipelines/protostar-code-gates.yml azure-pipelines/protostar-test-gates.yml)
+# With an azure-pipelines.yml, a file's text counts only when an active template: line in it, or in a repository file it includes, names that file. Paths resolve as Azure does: from the including file's folder, or from the repository root with a leading /.
+# Not caught: an include under a condition that is never true or in a disabled job, includes that live in another repository, and a pipeline under another name (with no azure-pipelines.yml the three gate files count as they are).
+az_gate_files=(azure-pipelines/protostar-gates.yml azure-pipelines/protostar-code-gates.yml azure-pipelines/protostar-test-gates.yml)
+# The value of each active template: line; comments and the bodies of block scalars (script text) are skipped.
+az_includes() {
+  LC_ALL=C awk '
+    { sub(/\r$/, ""); if (NR == 1) sub(/^\357\273\277/, "") }
+    block { match($0, /^ */); if ($0 ~ /^[ \t]*$/ || RLENGTH > col) next; block = 0 }
+    /^[ \t]*#/ { next }
+    /(:|-)[ \t]+[|>][0-9+-]*[ \t]*(#.*)?$/ { match($0, /^[ -]*/); col = RLENGTH; block = 1; next }
+    /^[ \t]*(-[ \t]+)?template[ \t]*:[ \t]/ {
+      sub(/^[ \t]*(-[ \t]+)?template[ \t]*:[ \t]+/, ""); sub(/[ \t]+#.*$/, ""); sub(/[ \t]+$/, "")
+      if ($0 ~ /^".*"$/ || $0 ~ /^\047.*\047$/) $0 = substr($0, 2, length($0) - 2)
+      print
+    }
+  ' "$1"
+}
+# az_resolve <including file> <value>: sets az_path to the repository path of a regular file that is not reached through a symlink, or to nothing (another repository, a variable, outside the repository).
+az_resolve() {
+  local v=$2 p part out="" IFS=/
+  az_path=""
+  case "$v" in *@self) v=${v%@self} ;; *@* | *'$'*) return 0 ;; esac
+  case "$v" in
+    /*) p=${v#/} ;;
+    *) case "$1" in */*) p=${1%/*}/$v ;; *) p=$v ;; esac ;;
+  esac
+  set -f
+  for part in $p; do
+    case "$part" in
+      "" | .) ;;
+      ..)
+        if [ -z "$out" ]; then set +f; return 0; fi
+        case "$out" in */*) out=${out%/*} ;; *) out="" ;; esac ;;
+      *)
+        out=${out:+$out/}$part
+        if [ -L "$out" ]; then set +f; return 0; fi ;;
+    esac
+  done
+  set +f
+  if [ -f "$out" ]; then az_path=$out; fi
+}
+az_seen=$nl; az_on=""
+if [ -f azure-pipelines.yml ]; then
+  az_on=1; az_files=(azure-pipelines.yml); az_seen="${nl}azure-pipelines.yml$nl"; ai=0
+  while [ "$ai" -lt "${#az_files[@]}" ]; do
+    af=${az_files[$ai]}; ai=$((ai + 1))
+    while IFS= read -r av; do
+      az_resolve "$af" "$av"
+      if [ -z "$az_path" ] || in_list "$az_seen" "$az_path"; then continue; fi
+      az_seen="$az_seen$az_path$nl"; az_files+=("$az_path")
+    done < <(az_includes "$af")
+  done
+  az_text=$(code_of "${az_files[@]}")
+else
+  az_text=$(code_of "${az_gate_files[@]}")
+  if [ -n "$az_text" ]; then az_on=1; fi
+fi
 listed=0
 # The language helpers a stack ships are fixed by its stack (the same HEAD-read value as above): fastapi ships the Python readers, the TypeScript stacks ship the TypeScript ones.
 case "$stack" in
@@ -416,7 +472,13 @@ while IFS='|' read -r gid lh ci || [ -n "$gid" ]; do
   done
   if [ "$lh" != "-" ] && [ -n "$hook_text" ] && ! has "$hook_text" "$lh"; then echo "GATE MISSING: $gid is not run by lefthook.yml (expects '$lh')" >&2; drift=1; fi
   if [ "$ci" != "-" ] && [ -n "$gh_text" ] && ! has "$gh_text" "$ci"; then echo "GATE MISSING: $gid is not run by .github/workflows/ci.yml (expects '$ci')" >&2; drift=1; fi
-  if [ "$ci" != "-" ] && [ -n "$az_text" ] && ! has "$az_text" "$ci"; then echo "GATE MISSING: $gid is not run by the Azure pipeline files (expects '$ci')" >&2; drift=1; fi
+  if [ "$ci" != "-" ] && [ -n "$az_on" ] && ! has "$az_text" "$ci"; then
+    hint=""
+    for gf in "${az_gate_files[@]}"; do
+      if ! in_list "$az_seen" "$gf" && has "$(code_of "$gf")" "$ci"; then hint="; $gf runs it but no pipeline includes that file: add '- template: $gf' to azure-pipelines.yml"; break; fi
+    done
+    echo "GATE MISSING: $gid is not run by the Azure pipeline files (expects '$ci')$hint" >&2; drift=1
+  fi
 done < "$gates"
 # Every gate a CI file invokes by id must still be listed, so deleting a manifest row cannot silently drop a gate.
 used_rc=0

@@ -1867,6 +1867,7 @@ az_split none
 out=$(gate_verify); check 1 "$?" "verify-harness: an Azure gates file without the late gates is refused"
 for g in deadcode testcount diffcover duplication; do check 1 "$(grep -c "GATE MISSING: $g is not run by the Azure pipeline files" <<<"$out")" "verify-harness: the Azure check names $g when the gates file lacks it"; done
 az_split azure-pipelines.yml
+echo '- template: azure-pipelines/protostar-gates.yml' >> "$GV/azure-pipelines.yml"
 out=$(gate_verify); check 0 "$?" "verify-harness: an adopted project whose own root pipeline runs the late gates passes ($out)"
 az_split none
 while IFS='|' read -r gid lh ci; do

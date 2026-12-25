@@ -1,0 +1,1 @@
+- `verify-harness.sh` counts an Azure gate file only when `azure-pipelines.yml`, or a repository file it includes, names it on a `template:` line. A kept pipeline that includes none of the new gate files now fails with `GATE MISSING` and the line to add.
