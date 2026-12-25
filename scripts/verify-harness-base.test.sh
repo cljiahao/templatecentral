@@ -789,8 +789,8 @@ for st in nextjs vite-react nestjs fastapi; do
   az_copy "azb-$st"; az_pipe 'steps:' "$INC_G"
   az_run; check 1 "$EC" "az probe b ($st): only the gates file included is refused ($OUT)"
   check "$late" "$MISS" "az probe b ($st): the code and test gates are missing"
-  has "- template: azure-pipelines/protostar-code-gates.yml" "$OUT" "az probe b ($st): says to include the code gates"
-  has "- template: azure-pipelines/protostar-test-gates.yml" "$OUT" "az probe b ($st): says to include the test gates"
+  has "- template: /azure-pipelines/protostar-code-gates.yml" "$OUT" "az probe b ($st): says to include the code gates"
+  has "- template: /azure-pipelines/protostar-test-gates.yml" "$OUT" "az probe b ($st): says to include the test gates"
   az_pipe 'steps:' "$INC_G" "$INC_C" "$INC_T"
   az_run; check 0 "$EC" "az probe c ($st): all three included passes ($OUT)"
 done
@@ -866,6 +866,71 @@ done
 az_copy azk; az_pipe '# nothing here'
 az_run; check 1 "$EC" "az probe k: a pipeline that is all comments is refused ($OUT)"
 has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe k: the gates are missing"
+
+# A root pipeline that only deploys, with the checks in a second tracked pipeline file.
+az_second() { # az_second <line>...: pipelines/ci.yml with these lines, tracked; the root pipeline deploys only
+  mkdir -p "$D/pipelines"; printf '%s\n' "$@" > "$D/pipelines/ci.yml"
+  az_pipe 'steps:' '  - bash: ./deploy.sh'
+}
+UP_G='  - template: ../azure-pipelines/protostar-gates.yml'
+UP_C='  - template: /azure-pipelines/protostar-code-gates.yml'
+UP_T='  - template: ../azure-pipelines/protostar-test-gates.yml'
+az_copy azl; az_second 'steps:' "$UP_G" "$UP_C" "$UP_T"; (cd "$D" && git add pipelines)
+az_run; check 0 "$EC" "az probe l: a second tracked pipeline that includes the gates passes ($OUT)"
+az_copy azm; az_second 'steps:' "$UP_G"; (cd "$D" && git add pipelines)
+az_run; check 1 "$EC" "az probe m: a second pipeline with only the gates file is refused ($OUT)"
+check "$PY_LATE" "$MISS" "az probe m: the code and test gates are missing"
+has "to the pipeline that runs your checks" "$OUT" "az probe m: the hint"
+az_copy azn; az_second '# - template: ../azure-pipelines/protostar-gates.yml' 'steps:' \
+  '  - bash: echo ../azure-pipelines/protostar-code-gates.yml' \
+  '    displayName: "template: ../azure-pipelines/protostar-test-gates.yml"' \
+  '  - bash: |' \
+  '      - template: ../azure-pipelines/protostar-gates.yml' \
+  '    displayName: x'
+(cd "$D" && git add pipelines)
+az_run; check 1 "$EC" "az probe n: names in a comment, displayName or script are not an entry point ($OUT)"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe n: the gates are missing"
+az_copy azo; az_second 'steps:' "$UP_G" "$UP_C" "$UP_T"
+az_run; check 1 "$EC" "az probe o: an untracked pipeline file does not count ($OUT)"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe o: the gates are missing"
+# The base snapshot holds a copy of the root pipeline; it is not a pipeline the project runs.
+az_copy azp; mkdir -p "$D/.claude/.harness-base"
+printf 'steps:\n  - template: /azure-pipelines/protostar-gates.yml\n' > "$D/.claude/.harness-base/azure-pipelines.yml"
+(cd "$D" && git add -f .claude/.harness-base); az_pipe 'steps:' '  - bash: ./deploy.sh'
+az_run; check 1 "$EC" "az probe p: the base snapshot is not an entry point ($OUT)"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe p: the gates are missing"
+
+# A project in a subfolder (mono/app): a leading / is the repository root, as Azure reads it.
+MONO="$T/mono"; mkdir -p "$MONO"; cp -Rp "$AZBASE" "$MONO/app"; rm -rf "$MONO/app/.git"
+echo 'fastapi' >> "$MONO/app/requirements.txt" # the stack comes from the project's files when it is not at the repository root
+(cd "$MONO" && git init -q -b main . && git add -A && git commit -q -m scaffold)
+az_sub() { rm -rf "${T:?}/$1"; cp -Rp "$MONO" "$T/$1"; D="$T/$1/app"; }
+az_sub azs-control; az_run; check 0 "$EC" "az probe q (control): the seeded pipeline passes in a subfolder ($OUT)"
+for form in slash relative updown; do
+  az_sub "azs-$form"
+  case "$form" in slash) pre=/app/ ;; relative) pre= ;; updown) pre=../app/ ;; esac
+  az_pipe 'steps:' "  - template: ${pre}azure-pipelines/protostar-gates.yml" "  - template: ${pre}azure-pipelines/protostar-code-gates.yml" "  - template: ${pre}azure-pipelines/protostar-test-gates.yml"
+  az_run; check 0 "$EC" "az probe q ($form): a subfolder project's include counts ($OUT)"
+done
+az_sub azs-root; cp -Rp "$D/azure-pipelines" "$D/../azure-pipelines"
+az_pipe 'steps:' '  - template: /azure-pipelines/protostar-gates.yml' '  - template: /azure-pipelines/protostar-code-gates.yml' '  - template: /azure-pipelines/protostar-test-gates.yml'
+az_run; check 1 "$EC" "az probe q (root): /azure-pipelines from a subfolder is the repository root's ($OUT)"
+has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe q (root): the gates are missing"
+has "- template: /app/azure-pipelines/protostar-gates.yml" "$OUT" "az probe q (root): the hint names the repository path"
+az_sub azs-second; az_second 'steps:' "$UP_G" '  - template: /app/azure-pipelines/protostar-code-gates.yml' "$UP_T"; (cd "$D" && git add pipelines)
+az_run; check 0 "$EC" "az probe q (second): a second pipeline counts in a subfolder project ($OUT)"
+for form in outside symlink linkdir linkup; do
+  az_sub "azs-$form"; mkdir -p "$T/out-$form"; cp "$D/azure-pipelines/protostar-gates.yml" "$T/out-$form/g.yml"
+  case "$form" in
+    outside) line="  - template: ../../out-$form/g.yml" ;;
+    symlink) ln -s "$T/out-$form/g.yml" "$D/link.yml"; line='  - template: /app/link.yml' ;;
+    linkdir) ln -s "$T/out-$form" "$D/linked"; line='  - template: linked/g.yml' ;;
+    linkup) ln -s app "$D/../alias"; line='  - template: /alias/azure-pipelines/protostar-gates.yml' ;;
+  esac
+  az_pipe 'steps:' "$line" "  - template: azure-pipelines/protostar-code-gates.yml" "  - template: azure-pipelines/protostar-test-gates.yml"
+  az_run; check 1 "$EC" "az probe r ($form): not counted in a subfolder project ($OUT)"
+  has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe r ($form): the gates are missing"
+done
 
 [ "$FAIL" -eq 0 ] && echo "verify-harness-base.test.sh: $PASS checks passed" || echo "verify-harness-base.test.sh: $FAIL failed, $PASS passed"
 [ "$FAIL" -eq 0 ]
