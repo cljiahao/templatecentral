@@ -347,15 +347,35 @@ cp "$T/new/skills/scaffold/shared/template-py/scripts/hook-shim.sh" "$d/scripts/
 printf 'pre-commit:\n  jobs: []\n' > "$d/lefthook.yml"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$d/.venv/bin/lefthook"; chmod +x "$d/.venv/bin/lefthook"
 H="$d/.git/hooks/pre-commit"
-shim() { printf '#!/bin/sh\nif true; then\n  :\nelse\n  echo "%s: lefthook not found, hook refused; run: bash scripts/hook-shim.sh install" >&2\n  exit 1\nfi\n' "$1" > "$H"; chmod +x "$H"; }
-for mode in install check; do
-  shim templatecentral
-  OUT=$(cd "$d" && bash scripts/hook-shim.sh "$mode" 2>&1); EC=$?
-  check 0 "$EC" "probe i: $mode accepts an old shim ($OUT)"
-  check 1 "$(grep -c '^  echo "protostar: lefthook not found, hook refused; run:' "$H")" "probe i: $mode rewrites the old shim"
-  check 0 "$(grep -c templatecentral "$H")" "probe i: $mode leaves no old line"
-  check 1 "$([ -x "$H" ] && echo 1 || echo 0)" "probe i: $mode keeps the hook executable"
+shim() { printf '#!/bin/sh\nif no-such-lefthook -h >/dev/null 2>&1; then\n  :\nelse\n  echo "%s: lefthook not found, hook refused; run: bash scripts/hook-shim.sh install" >&2\n  exit 1\nfi\n' "$1" > "$H"; chmod +x "$H"; }
+run_shim() { OUT=$(cd "$d" && bash "scripts/$1" "$2" 2>&1); EC=$?; }
+# Git hooks are shared by every branch of a clone, so check leaves the older line: a branch with the release script does not know the new one.
+cp "$T/old/skills/scaffold/shared/template-py/scripts/hook-shim.sh" "$d/scripts/hook-shim-old.sh"
+shim templatecentral; before=$(sum "$H")
+for run in first second; do
+  run_shim hook-shim.sh check
+  check 0 "$EC" "probe i: $run check accepts an older shim ($OUT)"
+  check "" "$OUT" "probe i: $run check of an older shim prints nothing"
+  check "$before" "$(sum "$H")" "probe i: $run check leaves an older shim byte for byte"
 done
+run_shim hook-shim-old.sh check
+check 0 "$EC" "probe i: the $OLD_REL script still accepts the hook after check ($OUT)"
+OUT=$("$H" 2>&1); EC=$?
+check 1 "$EC" "probe i: an older shim refuses when lefthook is missing"
+has "templatecentral: lefthook not found, hook refused" "$OUT" "probe i: the older shim says why"
+chmod -x "$H"; run_shim hook-shim.sh check
+check 1 "$EC" "probe i: check refuses an older shim that is not executable"
+has "not executable; run: bash scripts/hook-shim.sh install" "$OUT" "probe i: the refusal names the repair"
+# An older refusal and a stock fail-open fallback in one file: the stock line must go.
+shim templatecentral; printf 'if true; then\n  :\nelse\n  echo "Can\047t find lefthook in PATH"\nfi\n' >> "$H"
+run_shim hook-shim.sh check
+check 0 "$EC" "probe i: check repairs a stock fallback beside an older refusal ($OUT)"
+check 0 "$(grep -c "find lefthook in PATH" "$H")" "probe i: no fail-open line is left"
+shim templatecentral; run_shim hook-shim.sh install
+check 0 "$EC" "probe i: install accepts an older shim ($OUT)"
+check 1 "$(grep -c '^  echo "protostar: lefthook not found, hook refused; run:' "$H")" "probe i: install writes the new line"
+check 0 "$(grep -c templatecentral "$H")" "probe i: install leaves no older line"
+check 1 "$([ -x "$H" ] && echo 1 || echo 0)" "probe i: install keeps the hook executable"
 for own in $'#!/bin/sh\necho mine\n' $'#!/bin/sh\n# templatecentral: lefthook not found, hook refused\necho mine\n' $'#!/bin/sh\nif true; then :; else\n  echo "templatecentral: lefthook not found, hook refused; my own words" >&2\n  exit 1\nfi\n'; do
   for mode in install check; do
     printf '%s' "$own" > "$H"; chmod +x "$H"; before=$(sum "$H")
