@@ -1,1 +1,0 @@
-- `harness-refresh.sh` now removes an unedited `post-edit-typecheck.sh` or `subagent-stop.sh` of a FastAPI project from release 4.5.0 when `harness.json` holds no matching record of it. An edited copy stays.

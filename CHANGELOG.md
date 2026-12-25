@@ -10,6 +10,70 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [9.0.0] — 2026-12-25
+
+### Changed
+- Test labels and one test fixture line use neutral names in place of internal product names.
+- The released-hash list of the harness refresh holds the files seeded by 8.1.0.
+- CI: the pristine history and renamed project keys tests run in harness refresh shard 1, so shard 3 stays inside its job time limit.
+- Seeded files, script messages and skill text now use the name Protostar. A refresh of an older project updates
+  the seeded files you have not edited; markers and other names that older projects hold are still read.
+- Docs, adapters and repository files use the name Protostar. `adapters/opencode/templatecentral.plugin.js` is now `adapters/opencode/protostar.plugin.js`: update your `opencode.json` path. Adapter block messages start with `[protostar]`.
+- Links and clone paths use the new repository name, `cljiahao/protostar`, and the README upgrade steps add an optional move to the `protostar` marketplace name.
+- The `AGENTS.md` markers, the hook shim message and the waiting-file suffix move to the `protostar` name (`.protostar-new`); the
+  `templateCentral` markers and `.templatecentral-new` files of an older project are still read, and a refresh or trim rewrites the markers.
+- The Azure pipeline steps templates are now `azure-pipelines/protostar-gates.yml`, `protostar-code-gates.yml` and
+  `protostar-test-gates.yml`. A refresh of an older project moves them in one step, and keeps an old file while a
+  pipeline line still names it.
+- Breaking: the plugin is now `protostar`, and every skill is `protostar:add`, `protostar:migrate`,
+  `protostar:scaffold` or `protostar:standards`. The names with the `templatecentral` prefix no longer resolve. To move an
+  existing install, follow the upgrade steps in the README: the marketplace `renames` map alone moves only an
+  enabled user-scope install. Then run `protostar:migrate` in each project the plugin scaffolded.
+- Three names written into your project move to `protostar`: the manifest key `protostar_version`, the git key
+  `protostar.base` and line 1 of `.claude/gate-baseline.txt`. New projects get only the new names and the older
+  ones are still read. A refresh of an older project writes both version keys, so the gates that judge it can
+  read them, and the next version's refresh drops the old key and moves line 1. Merge each refresh before you
+  run the next one.
+- The migrate guide and the harness doc state that the harness base check does not cover a project in a subfolder of a repository.
+- The README upgrade steps cover a marketplace added with a tag or branch, committing the project settings, and the project scope in the full move.
+
+### Fixed
+- Adoption guide: the first push after it passes. It now adds the Cobertura reporter and `coverage.include`, copies the tests for the files it copies, and ignores the build output before the baseline is recorded. `set-coverage-floor.sh` says how to fix a one-line `test` block.
+- Adoption guide: the copy steps now run before the manifest is written, so the first push no longer judges `scripts/check-route-logging.mjs` as project code. `harness-refresh.sh` names and, on `--apply`, records a shipped script that is identical to its template but missing from `.claude/harness.json`; an edited file is never recorded. Also clearer: one way to copy seeded files in a migration, what to do when pnpm refuses an old lockfile, and the build-output eslint ignore before a gate baseline. A refresh that keeps an Azure pipeline now names the two new gate files to include and their jobs, and the refresh guide covers the hook shim on other branches, a gate baseline taken after a failed install, and `--require-hashes` with an unhashed dev file.
+- `verify-harness.sh` counts an Azure gate file only when a pipeline includes it on a `template:` line: `azure-pipelines.yml`, another tracked pipeline file that includes a gate file, or a file either of them includes. A kept pipeline that includes none of the new gate files now fails with `GATE MISSING` and the line to add.
+- On the first push of a harness adoption or refresh, the change-size check no longer counts the `.claude/.harness-base` copy of a `.claude/` harness file that `.claude/seeded-paths.txt` does not list, such as `.claude/hooks/block-no-verify.sh`. The copy must still match the file, and `scripts/` and `.lefthook/` files still need to be listed.
+- Git hooks installed by an older version keep working: the Python hook check now leaves them unchanged, so branches that still hold the older script accept them. They are updated only when they are installed again.
+- The change-size helper that lists accepted harness manifest rows now rejects a row that names a folder, so its output holds only files, as its comment says. No project sees a different result, because such a row never left anything out of the count.
+- `harness-merge.sh` copies the new template over the `.claude/.harness-base` copy after it merges `.claude/settings.json` or `.claude/verify-harness.sh`, so the next refresh does not merge from the older template.
+- A project that kept an older `scripts/lib.sh` no longer has its configured base key ignored: every seeded script
+  that asks `lib.sh` for the base now stops and asks for the current `scripts/lib.sh` when `protostar.base` or
+  `templatecentral.base` is set. `verify-harness.sh --base auto` names the cause when the two keys differ.
+- `check-harness-base.sh` judges the project folder that holds it, from any current folder; a relative path to it
+  no longer fails with "No such file or directory". A project in a subfolder of a repository is not supported by
+  this check: it stops with a message when the base holds the project's checker.
+- The live complexity check now says to restore an edited seeded file instead of only removing the ignore the refresh added for it, and the quality compare no longer lists the `.claude/.harness-base` copies as gate configuration files.
+- The seeded CI gate ratchet step no longer fails with a `usage:` error when the base branch holds a `ci-gates.sh`
+  from 7.x, which has no `ratchet` command: the PR's own copy runs it, with a notice. When the base copy has
+  run, the step puts the PR's own `ci-gates.sh` back.
+- On Azure the gate ratchet is now the last step of its job, so a red ratchet no longer skips the checks that
+  came after it. The TypeScript pipeline runs lint, duplication and dead code before the gates include.
+- Refresh and adoption guides: an Azure pipeline you keep includes `protostar-code-gates.yml` or `protostar-test-gates.yml` only when `verify-harness.sh` names it under `GATE MISSING`, so gates it already runs are not run twice or in a job without the dev tools. The format step before a refresh covers only what CI checks and leaves out guarded files. `adopt-install.md` also covers a lockfile rebuilt from `node_modules` and adds the `prepare` script.
+- The harness refresh adds the new version key wherever the old one stands, keeps a CRLF line 1 of `AGENTS.md`, leaves a line 1 with extra words and a document with a NUL byte alone, offers the template (not a copy of your own text) when the document changes during the run, names an obsolete waiting file, and no longer mistakes your own `my-...-gates.yml` for a seeded pipeline file.
+- Harness refresh: the `.claude/.harness-base/` copies keep the file mode, the state line counts
+  kept superseded files apart from modified ones, the live check no longer cuts the
+  `verify-harness.sh` output inside a command, a `settings.json` merge that changes nothing prints
+  the `--keep` command, an unedited older hook entry is no longer called your variant, and the
+  guide covers old skill names and the 8.0.0 upgrade refusal on Azure.
+- `harness-refresh.sh` now replaces an unedited `docs/CONSTITUTION.md` from releases 4.5.0 to 5.0.1 instead of reporting it `MODIFIED`. The `[Project Name]` text in that file is carried into the new one. An edited copy is still `MODIFIED`.
+- `harness-refresh.sh` now removes an unedited `post-edit-typecheck.sh` or `subagent-stop.sh` of a FastAPI project from release 4.5.0 when `harness.json` holds no matching record of it. An edited copy stays.
+- `harness-refresh.sh --apply` retries the test-count raise on every apply while `.claude/test-count.txt` is at `min_tests 1`, not only on the apply that creates the file. A project that was not installed on the first apply gets the suite's count on a later one.
+- The gate ratchet refuses a `.claude/gate-baseline.txt` whose first line ends in a carriage return, as
+  `gate-baseline.sh validate` already does. A version or route key nested inside another object of
+  `.claude/harness.json` is no longer read as the top-level key.
+  A baseline already committed with carriage returns can still be repaired to the same rows with LF line ends.
+
+---
+
 ## [8.1.0] — 2026-12-24
 
 ### Added

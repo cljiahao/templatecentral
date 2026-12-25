@@ -1,1 +1,0 @@
-- The change-size helper that lists accepted harness manifest rows now rejects a row that names a folder, so its output holds only files, as its comment says. No project sees a different result, because such a row never left anything out of the count.

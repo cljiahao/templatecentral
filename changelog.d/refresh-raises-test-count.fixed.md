@@ -1,1 +1,0 @@
-- `harness-refresh.sh --apply` retries the test-count raise on every apply while `.claude/test-count.txt` is at `min_tests 1`, not only on the apply that creates the file. A project that was not installed on the first apply gets the suite's count on a later one.
