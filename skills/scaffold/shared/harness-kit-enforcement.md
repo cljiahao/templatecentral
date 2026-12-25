@@ -12,7 +12,7 @@ Stack-agnostic half of Steps A, B, B2, plus all of B3–B5. Per-stack bodies: th
 
 Create `.claude/settings.json` at the project root plus the `.claude/hooks/` scripts it references (Step 0 copies them). `TC_PART=settings` stops when `.claude/settings.json` exists: report it, do not overwrite. Merging is `migrate`-only: merge all hook entries (PreToolUse, UserPromptSubmit, PostToolUse, Stop, SessionStart) and `permissions.deny` into the existing object. Keep hooks already present, but **replace** any entry for these `.claude/hooks/` scripts whose `"command"` is a JSON array or whose path lacks `${CLAUDE_PROJECT_DIR}` (those never ran), and drop any leftover `PostToolUseFailure` → `post-tool-failure.sh` entry (no longer shipped).
 
-**`.claude/settings.json`** — run `tc-copy.sh` with `TC_PART=settings` (it copies the variant's body from `template-settings-ts/.claude/settings.json` or `template-settings-py/.claude/settings.json` under `<skill-dir>/shared/`), then apply the rules below.
+**`.claude/settings.json`** — run `tc-copy.sh` with `TC_PART=settings` (migrate: write it per its Phase 4 Step 4d instead) (it copies the variant's body from `template-settings-ts/.claude/settings.json` or `template-settings-py/.claude/settings.json` under `<skill-dir>/shared/`), then apply the rules below.
 
 **Hook entry form:** a string `"command"` plus an `"args"` array, with every script path anchored on `${CLAUDE_PROJECT_DIR}`; an array-valued `"command"` is silently ignored, so the hook never fires (lint fails any seeded settings that breaks this).
 

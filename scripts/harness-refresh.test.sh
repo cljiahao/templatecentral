@@ -1575,6 +1575,58 @@ PY
 RTBODY=$RTBODY_KEEP
 done
 
+# A shipped file that came after the manifest step (adopt-install step 7) is recorded only when byte-identical to this stack's template; anything else stays project code.
+echo "case: unrecorded shipped files"
+entry() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]+'/.claude/harness.json'))['seeded_files'].get(sys.argv[2],{}).get('origin_hash',''))" "$1" "$2"; }
+unrecord() { # unrecord <dir> <path>: drops the manifest entry and the shipped-path line, the state of a file copied after the manifest step
+  python3 - "$1/.claude/harness.json" "$2" <<'PY'
+import json, sys, oneline
+j = json.load(open(sys.argv[1]))
+j["seeded_files"].pop(sys.argv[2], None)
+oneline.dump(j, sys.argv[1])
+PY
+  grep -vxF "$2" "$1/.claude/seeded-paths.txt" >"$1/sp.tmp"; mv "$1/sp.tmp" "$1/.claude/seeded-paths.txt"
+  rm -f "$1/.claude/.harness-base/$2"
+}
+RL=scripts/check-route-logging.mjs
+seed "$T/u-ok" nextjs; unrecord "$T/u-ok" $RL; commit "$T/u-ok" unlisted
+out=$(run "$T/u-ok")
+contains "identical unlisted: dry run names it" "unrecorded $RL" "$out"
+absent "identical unlisted: dry run does not claim all is recorded" "state: current" "$out"
+contains "identical unlisted: dry run prints a state line" "state: behind: " "$out"
+check "identical unlisted: dry run records nothing" "" "$(entry "$T/u-ok" $RL)"
+out=$(run "$T/u-ok" --apply); rc=$?
+check "identical unlisted: apply exits 0" 0 $rc
+check "identical unlisted: apply records it" "$(sha "$T/u-ok/$RL")" "$(entry "$T/u-ok" $RL)"
+check "identical unlisted: listed as shipped" 1 "$(grep -cxF $RL "$T/u-ok/.claude/seeded-paths.txt")"
+check "identical unlisted: base copy written" 0 "$(cmp -s "$T/u-ok/$RL" "$T/u-ok/.claude/.harness-base/$RL"; echo $?)"
+contains "identical unlisted: apply then says current" "state: current" "$out"
+contains "identical unlisted, committed manifest: apply names the base check" "check-harness-base.sh will refuse" "$out"
+commit "$T/u-ok" recorded; h=$(treehash "$T/u-ok"); run "$T/u-ok" --apply >/dev/null
+check "identical unlisted: a second apply changes nothing" "$h" "$(treehash "$T/u-ok")"
+# probes: an edited copy, another file under the same name, an edited copy the owner kept, a path this stack does not ship
+seed "$T/u-ed" nextjs; unrecord "$T/u-ed" $RL; echo '// mine' >>"$T/u-ed/$RL"; commit "$T/u-ed" edited
+run "$T/u-ed" --apply >/dev/null
+check "probe edited copy: not recorded" "" "$(entry "$T/u-ed" $RL)"
+check "probe edited copy: not listed as shipped" 0 "$(grep -cxF $RL "$T/u-ed/.claude/seeded-paths.txt")"
+rm -f "$T/u-ed/$RL.protostar-new"; run "$T/u-ed" --keep $RL >/dev/null; commit "$T/u-ed" kept
+run "$T/u-ed" --apply >/dev/null
+check "probe kept edited copy: not recorded" "" "$(entry "$T/u-ed" $RL)"
+seed "$T/u-nm" nextjs; unrecord "$T/u-nm" $RL; printf 'export const mine = 1;\n' >"$T/u-nm/$RL"; commit "$T/u-nm" samename
+run "$T/u-nm" --apply >/dev/null
+check "probe same name, other content: not recorded" "" "$(entry "$T/u-nm" $RL)"
+seed "$T/u-ln" nextjs; unrecord "$T/u-ln" $RL; mv "$T/u-ln/$RL" "$T/u-ln/scripts/real.mjs"; ln -s real.mjs "$T/u-ln/$RL"; commit "$T/u-ln" linked
+out=$(run "$T/u-ln" --apply)
+check "probe identical symlink: not recorded" "" "$(entry "$T/u-ln" $RL)"
+check "probe identical symlink: not listed as shipped" 0 "$(grep -cxF $RL "$T/u-ln/.claude/seeded-paths.txt")"
+absent "probe identical symlink: not named" "unrecorded " "$out"
+seed "$T/u-ns" nestjs; mkdir -p "$T/u-ns/scripts"; cp "$ROOT/skills/scaffold/nextjs/template/$RL" "$T/u-ns/$RL"; cp "$T/u-ns/scripts/test-budget.sh" "$T/u-ns/scripts/mine.sh"; commit "$T/u-ns" notshipped
+out=$(run "$T/u-ns" --apply)
+check "probe another stack's file: not recorded" "" "$(entry "$T/u-ns" $RL)"
+check "probe unshipped path with shipped bytes: not recorded" "" "$(entry "$T/u-ns" scripts/mine.sh)"
+check "probe unrecorded data file (test count): not recorded" "" "$(entry "$T/u-ns" .claude/test-count.txt)"
+absent "a fresh project reports nothing unrecorded" "unrecorded " "$out"
+
 fi # shard-end recovery
 echo "shard ${SHARD_SEL:-all}: ran groups:$SHARD_RAN"
 exit $fail
