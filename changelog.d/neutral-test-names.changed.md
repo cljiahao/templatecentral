@@ -1,1 +1,0 @@
-- Test labels and one test fixture line use neutral names in place of internal product names.

@@ -1,1 +1,0 @@
-- Git hooks installed by an older version keep working: the Python hook check now leaves them unchanged, so branches that still hold the older script accept them. They are updated only when they are installed again.
