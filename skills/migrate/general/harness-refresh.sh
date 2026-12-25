@@ -534,6 +534,23 @@ printf '%s\n' "$records" | while IFS= read -r line; do
   if [ -e "$P/$p" ]; then add GONE "$p" - - "no longer seeded; still on disk, left alone"; else add GONE "$p" - - "no longer seeded; already absent"; fi
 done
 
+# A shipped gate file that arrived after the manifest was written reads as project code to the gates. Allow-list: executable files under scripts/, .lefthook/ and .claude/ that are byte-identical to this stack's resolved template. Any other class of SAME (placeholders filled, kept by you) stays unrecorded.
+UNLISTED=$RESD/unlisted
+: >"$UNLISTED"
+if [ -f "$HJ" ] && [ ! -L "$HJ" ]; then
+  hj_tight=$(tr -d ' \t\r\n' <"$HJ") || die "cannot read .claude/harness.json"
+  while IFS="$TAB" read -r cls path srcf _; do
+    [ "$cls" = SAME ] || continue
+    case "$path" in
+      scripts/*/*) continue ;;
+      scripts/* | .lefthook/* | .claude/*.sh | .claude/*.cjs | .claude/*.py) ;;
+      *) continue ;;
+    esac
+    case "$hj_tight" in *"\"path\":\"$path\""*) continue ;; esac
+    if cmp -s -- "$srcf" "$P/$path"; then echo "$path" >>"$UNLISTED"; fi
+  done <"$RES"
+fi
+
 count() { awk -F "$TAB" -v c="$1" '$1 == c { n++ } END { print n + 0 }' "$RES"; }
 N_SAME=$(count SAME); N_REP=$(count REPLACE); N_MOD=$(count MODIFIED); N_ADD=$(count ADD); N_GONE=$(count GONE)
 N_STALE=$(count STALE); N_SHADOW=$(count SHADOW)
@@ -574,6 +591,7 @@ if [ "$APPLY" -eq 1 ]; then MODE_TXT=apply; else MODE_TXT='dry run, nothing is c
 echo "stack $STACK, ci $CI, route ${ROUTE:-unknown}, git tree $TREE, $MODE_TXT"
 awk -F "$TAB" '{ printf "%-9s %s%s\n", $1, $2, ($5 != "" ? "  (" $5 ")" : "") }' "$RES"
 echo "summary: $N_SAME same, $N_REP to replace, $N_ADD to add, $N_MOD modified (need you), $N_GONE no longer seeded (report only)"
+while IFS= read -r p; do echo "unrecorded $p (identical to its template but not in .claude/harness.json; --apply records it)"; done <"$UNLISTED"
 # A file at its template, or about to be, needs no waiting new version: it is named, never deleted.
 while IFS="$TAB" read -r cls path _; do
   case "$cls" in SAME | REPLACE) ;; *) continue ;; esac
@@ -826,6 +844,7 @@ if [ -f "$HJ" ]; then
   if [ ! -e "$P/$SPF" ] && [ ! -L "$P/$SPF" ]; then NEED=1; fi
   if ! hj_oneline; then NEED=1; fi
   if [ "$KEYS" = add ]; then NEED=1; fi
+  if [ -s "$UNLISTED" ]; then NEED=1; fi
   if [ "$N_MOD" -gt 0 ] && [ "$HJ_PARTIAL" -eq 0 ]; then NEED=1; fi
   if [ "$N_MOD" -eq 0 ] && [ "$HJ_PARTIAL" -eq 1 ]; then NEED=1; fi
   # Nothing is open but the record names another version: the stamp is brought to the current one, because every file is proven at its templates.
@@ -1164,7 +1183,7 @@ refresh_records() {
   fi
   mapf=$(mktemp "$hj.map.XXXXXX") || return 1
   tmp=$(mktemp "$hj.tmp.XXXXXX") || { rm -f -- "$mapf"; return 1; }
-  srcmap=$(awk -F "$TAB" '$1 == "REPLACE" || $1 == "ADD" { print $2 "\t" $3 }' "$RES")
+  srcmap=$(awk -F "$TAB" 'FILENAME == ARGV[1] { u[$0] = 1; next } $1 == "REPLACE" || $1 == "ADD" || ($1 == "SAME" && $2 in u) { print $2 "\t" $3 }' "$UNLISTED" "$RES")
   { cat "$wrote"; [ -f "$sp" ] && [ ! -L "$sp" ] && printf '%s\n' "$sp"; true; } | LC_ALL=C sort -u | while IFS= read -r p; do
     [ -n "$p" ] || continue
     case "$p" in *[\"\\]* | *"$TAB"* | /* | *..*) exit 1 ;; esac
@@ -1260,6 +1279,8 @@ if [ ! -e "$P/$SPF" ] && [ ! -L "$P/$SPF" ]; then SP_NEW=1; fi
 if [ -f "$HJ" ] && { [ -s "$WROTE" ] || [ "$NEED" -eq 1 ]; }; then
   VER=
   if [ "$STATE" = complete ]; then VER=$PLUGVER; fi
+  # Recorded like a file this run wrote: base copy, manifest entry and shipped path. refresh_records compares each with its template again.
+  cat "$UNLISTED" >>"$WROTE"
   while IFS= read -r p; do
     if ! write_file "$P/$p" "$P/$BASE/$p" "$(mode_of "$P/$p")"; then echo "FAILED   $BASE/$p"; FAILED=1; NWLIST="$NWLIST $BASE/$p"; STATE=partial; VER=; fi
   done <"$WROTE"
@@ -1582,7 +1603,7 @@ EOF2
   fi
   if [ "$NEXT_BASE" -eq 1 ]; then
     nstep=$((nstep + 1))
-    echo "  $nstep. Install the dependencies and build the app first ($([ "$V" = ts ] && echo 'pnpm install, then pnpm build for nextjs and vite-react: the bundle-size entry is recorded from the build, and a later recording is refused as growth' || echo 'the project virtual environment, and once: npx jscpd@<JSCPD_VERSION in .claude/ci-gates.sh> --version to prime the cache')); the next command refuses to run on a project that is not installed and built."
+    echo "  $nstep. Install the dependencies and build the app first ($([ "$V" = ts ] && echo 'pnpm install, then pnpm build for nextjs and vite-react: the bundle-size entry is recorded from the build, and a later recording is refused as growth; first check that the eslint global ignores name the build output (dist/**; nextjs .next/**), or it is recorded as lint debt' || echo 'the project virtual environment, and once: npx jscpd@<JSCPD_VERSION in .claude/ci-gates.sh> --version to prime the cache')); the next command refuses to run on a project that is not installed and built."
     nstep=$((nstep + 1))
     echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply${ROUTE:+ --route $ROUTE} --allow-dirty --gate-baseline\` once, before the commit. It records what the docs-check, dead-code, deps and comments gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
   fi
