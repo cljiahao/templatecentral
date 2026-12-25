@@ -855,6 +855,8 @@ OLD_COPY='#!/usr/bin/env bash
 echo "usage: ci-gates.sh <secrets|changelog|readme|comments|deps> [base-branch]"
 exit 2'
 # step_repo <name> <base ci-gates: old|now|seven|none>: main holds the base, branch feat holds an honest upgrade to the current harness.
+# The stub written for "seven" must keep its $1 unexpanded.
+# shellcheck disable=SC2016
 step_repo() {
   w="$T/$1"; mkdir -p "$w/scripts" "$w/.claude" "$w.rt"; git init -q -b main "$w"
   printf 'export default { test: { coverage: { thresholds: { lines: 80, branches: 80 } } } }\n' > "$w/vitest.config.ts"

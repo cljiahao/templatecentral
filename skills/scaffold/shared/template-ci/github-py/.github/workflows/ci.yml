@@ -292,8 +292,7 @@ jobs:
           tmp=$(mktemp "$RUNNER_TEMP/verify-harness.XXXXXX")
           trap 'rm -f "$tmp"' EXIT
           if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q 'verify-harness --base:' "$tmp"; then bash "$tmp" --base "origin/$BASE_REF"; else echo "::notice::the base branch predates the harness base check; the first harness refresh adds it"; fi
-      # The merge-base copy of ci-gates.sh runs, so a PR cannot rewrite the entry point that judges it.
-      # A base that predates the gate ratchet judges the PR with the PR's own copy.
+      # The merge-base ci-gates.sh judges the PR; a base from before the ratchet leaves it to the PR copy.
       - name: Require no weaker gate config (apply 'allow-gate-change' label to bypass)
         env:
           BASE_REF: ${{ github.base_ref }}

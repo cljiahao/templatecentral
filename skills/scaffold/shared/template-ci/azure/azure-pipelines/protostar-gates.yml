@@ -65,9 +65,7 @@ steps:
     displayName: Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)
   - bash: bash .claude/ci-gates.sh smoke
     displayName: Smoke (the app starts and answers 2xx on its health route or root page; it builds only when no earlier gate built these sources)
-  # Last step of its job, so a red ratchet skips no other check.
-  # The merge-base copy of ci-gates.sh runs, so a PR cannot rewrite the entry point that judges it.
-  # A base that predates the gate ratchet judges the PR with the PR's own copy.
+  # Last so a red run skips no check. The base ci-gates.sh judges; a base with no ratchet cannot.
   - bash: |
       set -euo pipefail
       branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"
