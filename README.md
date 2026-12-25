@@ -108,7 +108,7 @@ flowchart LR
 | 1 | **Prompt** (`UserPromptSubmit`) | Blocks pasted credentials before the model sees them |
 | 2 | **Before each tool** (`PreToolUse`) | Secret files refused (best-effort tripwire, shell included) · CI and governance edits ask a human · git hook bypasses blocked |
 | 3 | **After each edit** (`PostToolUse`) | Comment-hygiene feedback straight back to the agent (type checking runs at the Stop hook, pre-push and CI) |
-| 4 | **Before the agent stops** (`Stop`) | Typecheck and the change's tests must pass before a turn ends (pre-push and CI stay authoritative) |
+| 4 | **Before the agent stops** (`Stop`) | A failing typecheck or test blocks the turn end up to 3 times, then the turn ends marked `UNVERIFIED:` (pre-push and CI stay authoritative) |
 | 5 | **Commit and push** (git hooks) | Commit-message format and pre-commit checks; pre-push re-checks the harness hashes |
 | 6 | **Pull request** (CI gates) | Secret scan, dependency audit, harness integrity; the dependency audit has no label bypass, and `skip-changelog` and `skip-comment-check` skip only their own gate (`allow-gate-change` likewise waives only the gate-change check) |
 
@@ -118,14 +118,14 @@ The details, such as how the common bypass spellings are blocked and how upgrade
 
 ## Proof, not promises
 
-Counts are from running each suite on the 8.0.0 tree. The [CHANGELOG](CHANGELOG.md) records the defects they caught.
+Counts are from the CI run of the 9.0.0 release. The [CHANGELOG](CHANGELOG.md) records the defects they caught.
 
 | Evidence | Result |
 |:---|:---|
-| Harness kit regression suite (`scripts/test-harness-kit.sh`) | 1376 tests pass |
-| OpenCode adapter hook matrix | 152 tests pass |
+| Harness kit regression suite (`scripts/test-harness-kit.sh`) | 1635 tests pass |
+| OpenCode adapter hook matrix | 157 tests pass |
 | Repo guard tests (`scripts/pre-guard.test.sh`) | 131 tests pass |
-| Copy script and template trees (`scripts/test-template-copy.sh`) | 1643 tests pass |
+| Copy script and template trees (`scripts/test-template-copy.sh`) | 1663 tests pass |
 | End-to-end sweeps | A real project per stack, built from the skill files: install, format, lint, typecheck, tests with coverage, harness and hook checks all pass |
 | Real databases | PostgreSQL 18.3 and MongoDB 8.2 caught that 20 concurrent duplicate sign-ups all succeeded on a fresh Mongo database; now 1 of 20 is stored |
 

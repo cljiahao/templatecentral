@@ -7,7 +7,7 @@ claude plugin marketplace add cljiahao/protostar
 claude plugin install protostar
 ```
 
-Every scaffold also ships `AGENTS.md` + `CLAUDE.md`, the `.agents → .claude` symlink, and the AI harness hook kit (see README → What You Get), so the per-stack lists below omit them.
+Every scaffold also ships `AGENTS.md` + `CLAUDE.md`, the `.agents → .claude` symlink, and the AI harness hook kit (see [README → Four stacks](README.md#four-stacks)), so the per-stack lists below omit them.
 
 ---
 
@@ -118,7 +118,7 @@ User: scaffold a Next.js frontend and a FastAPI backend
 → protostar:scaffold (run twice — once per project)
 
 User: connect the frontend to the backend
-→ protostar:add (integration)
+→ protostar:standards (full-stack-pairing)
 
 User: check the frontend and backend types agree
 → protostar:standards (full-stack-pairing)
@@ -133,7 +133,7 @@ User: add mutation testing
 → protostar:add
 ```
 
-Adds StrykerJS (TypeScript stacks) or mutmut (FastAPI). Report-only by default — never blocks CI.
+Adds a gate with StrykerJS (TypeScript stacks) or mutmut (FastAPI), run at pre-push and in CI. It fails when a mutant on a changed line survives.
 See the generated `stryker.config.mjs` or `pyproject.toml [tool.mutmut]` for configuration.
 
 ---

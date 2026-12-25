@@ -7,7 +7,7 @@ protostar/
 ├── .claude-plugin/
 │   ├── plugin.json          # Plugin manifest (points to skills/)
 │   └── marketplace.json     # Marketplace manifest (`claude plugin marketplace add`)
-├── .github/workflows/       # CI — skill lint + manifest, scaffold parse/verify, AI review, ecosystem refresh, dist build, release
+├── .github/workflows/       # CI — skill lint + manifest, scaffold parse/verify, AI review, ecosystem refresh, dist build, changelog check, release
 ├── scripts/
 │   ├── lint-skills.sh       # Mechanical pattern checks for all skill files
 │   ├── validate-manifest.sh # Validates plugin.json + marketplace.json before publish
