@@ -233,8 +233,11 @@ EOF
       if [ -n "$bad" ]; then msg="a new function of complexity 16 is not refused in: ${bad} (rule missing or off, limit above 15, warn instead of error, or an override)"; fi
       if [ -n "$igb" ]; then msg="${msg:+$msg; }the config ignores project code in: ${igb}"; fi
       if [ "${over:-0}" -gt 0 ]; then msg="${msg:+$msg; }${over} more probe targets than the cap of ${MAXPROBES} were not probed"; fi
+      # An edited seeded file (its base copy is still there) is project code again; the refresh's own ignore of it then reads as hiding project code.
+      hint=""
+      for f in ${igb//,/ }; do [ ! -f "$P/.claude/.harness-base/$f" ] || hint="$f is a seeded file that was edited: restore it from .claude/.harness-base/$f, or take it out of the ignores and lint it. Otherwise "; done
       if [ -n "$msg" ]; then
-        fail "$item" "$msg" "set 'sonarjs/cognitive-complexity': ['error', 15] and remove any override or ignore that turns it off or relaxes it (an ignore is allowed only for generated code, .claude/.harness-base/**, seeded paths, and vendored or static asset directories named in the committed .claude/complexity-ignore-allow.txt; for a rule scoped to some extensions only, refresh-toolchain.sh adds the block for the rest, or add 'sonarjs/cognitive-complexity': ['error', 15] for **/*.{js,jsx,mjs,cjs,mts,cts}); a looser limit the project had is raised to 15 and the user is told the old value"
+        fail "$item" "$msg" "${hint}set 'sonarjs/cognitive-complexity': ['error', 15] and remove any override or ignore that turns it off or relaxes it (an ignore is allowed only for generated code, .claude/.harness-base/**, seeded paths, and vendored or static asset directories named in the committed .claude/complexity-ignore-allow.txt; for a rule scoped to some extensions only, refresh-toolchain.sh adds the block for the rest, or add 'sonarjs/cognitive-complexity': ['error', 15] for **/*.{js,jsx,mjs,cjs,mts,cts}); a looser limit the project had is raised to 15 and the user is told the old value"
       else
         n=""; if [ -n "$skipn" ]; then n=" (ignored as generated, third-party or seeded: $skipn)"; fi
         pass "$item: a complexity-16 probe is refused as an error in $np $(plural "$np" file files)$n"

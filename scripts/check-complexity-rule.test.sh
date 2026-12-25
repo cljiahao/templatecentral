@@ -136,6 +136,8 @@ run "ts seeded helper ignored by the config passes (the template config shape)" 
 d=$(newts ts-seeded-edit 'RULE error 15
 IGNORE:scripts'); seedfile "$d" scripts/check-comments.mjs template/scripts/check-comments.mjs; echo '// edited' >>"$d/scripts/check-comments.mjs"; gitc "$d" add -A
 run "ts seeded helper edited after seeding is refused" "$d" "" 1; contains "ts edited helper named" "scripts/check-comments.mjs" "$out"
+mkdir -p "$d/.claude/.harness-base/scripts"; cp "$ROOT/skills/scaffold/shared/template/scripts/check-comments.mjs" "$d/.claude/.harness-base/scripts/"; gitc "$d" add -A
+run "ts seeded helper edited, base copy kept: still refused" "$d" "" 1; contains "ts edited helper: the advice is to restore it, not only to drop the ignore" "scripts/check-comments.mjs is a seeded file that was edited: restore it from .claude/.harness-base/scripts/check-comments.mjs" "$out"
 d=$(newts ts-unseeded 'RULE error 15
 IGNORE:scripts'); mkdir "$d/scripts"; cp "$ROOT/skills/scaffold/shared/template/scripts/check-comments.mjs" "$d/scripts/"; gitc "$d" add -A
 run "ts helper that is not recorded as seeded is refused" "$d" "" 1

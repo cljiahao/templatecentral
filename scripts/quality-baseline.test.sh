@@ -881,11 +881,13 @@ mkdir -p "$gs/.husky" "$gs/.github/actions/x"; printf 'x\n' >"$gs/.husky/pre-com
 printf 'x\n' >"$gs/playwright.config.ts"; printf 'x\n' >"$gs/knip.json"; printf 'x\n' >"$gs/.oxlintrc.json"; printf 'x\n' >"$gs/.stylelintrc.json"; printf 'x\n' >"$gs/.semgrepignore"
 printf 'MARKER_ACT_7731\n' >"$gs/.github/actions/x/secret-action.yml"
 ln -s .env "$gs/tsconfig.json"
+mkdir -p "$gs/.claude/.harness-base/.github/workflows"; printf '{}\n' >"$gs/.claude/.harness-base/package.json"; printf 'name: ci\n' >"$gs/.claude/.harness-base/.github/workflows/ci.yml"
 outs=$(bash "$SCRIPT" "$gs" --static)
 contains "package.json is hashed" "| gate config: package.json | " "$outs"
 contains "a CI workflow is hashed" "| gate config: .github/workflows/ci.yml | " "$outs"
 for g in .husky/pre-commit .github/actions/x/action.yml .github/dependabot.yml playwright.config.ts knip.json .oxlintrc.json .stylelintrc.json .semgrepignore; do contains "gate fingerprint list covers $g" "| gate config: $g | " "$outs"; done
 check "ten gate files are listed, no secret-named one" 10 "$(value "gate config files" "$outs")"
+case "$outs" in *"gate config: .claude/.harness-base/"*) echo "FAIL a .harness-base copy is listed as a gate configuration file"; fail=1 ;; *) echo "ok   .harness-base copies are not listed" ;; esac
 case "$outs" in *MARKER_*|*credentials*|*deploy.key*|*.env*|*my-secret*|*vitest.config.secret*|*secret-action*|*"secrets/"*) echo "FAIL a secret-named file or its content appears in the table"; fail=1 ;; *) echo "ok   secret-named files are never hashed or printed" ;; esac
 case "$outs" in *"gate config: tsconfig.json"*) echo "FAIL a symlinked gate file is hashed"; fail=1 ;; *) echo "ok   a symlink is not hashed" ;; esac
 h1=$(printf '%s\n' "$outs" | grep -F '| gate config: package.json |')

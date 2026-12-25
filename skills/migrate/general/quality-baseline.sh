@@ -1107,6 +1107,7 @@ gate_config_rows() {
   if ! have shasum && ! have sha256sum; then row "gate config files" "n/a (no shasum or sha256sum)"; return; fi
   while IFS= read -r -d '' f; do
     f=${f#./}
+    case "/$f" in */.claude/.harness-base/*) continue ;; esac # the refresh's merge copies: no gate reads them
     if ! { is_gate_config "$f" && [ -f "$P/$f" ] && [ ! -L "$P/$f" ]; }; then continue; fi
     h=$(sha256_stdin <"$P/$f" 2>/dev/null | cut -c1-16)
     [ -n "$h" ] && list="${list}gate config: $f|$h
