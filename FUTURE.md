@@ -4,13 +4,13 @@ Design seams built into Protostar for AI collaboration patterns that are not yet
 
 ## Meta-Harness
 
-CI that validates Protostar's own harness layer — the harness checking itself.
-Seam: `[[post-harness]]` markers inside scaffold templates (`skills/scaffold/*/source-files.md`; for a stack with a `template.manifest`, the files named in its `seams` column).
+CI in a scaffolded project that tests its own harness. Protostar's own CI already tests the seeded harness.
+Seam: the `[[post-harness]]` marker in `skills/scaffold/<stack>/template-agents/AGENTS.md`.
 
 ## Trace-Driven Skill Evolution
 
 Capture agent traces from real scaffolding sessions to detect skill gaps, measure step completion rates, and drive data-informed skill improvements.
-Seam: `[[post-harness]]` markers inside scaffold templates (`skills/scaffold/*/source-files.md`; for a stack with a `template.manifest`, the files named in its `seams` column).
+Seam: none yet.
 
 ## Community Skill Registry
 
@@ -27,9 +27,8 @@ Seam: `.github/workflows/`; `scripts/lint-skills.sh` and `scripts/validate-manif
 Promote the post-harness seams in scaffolded projects from documentation stubs to active capabilities:
 - Trace capture opt-in per project
 - Meta-harness CI gate
-- SBOM + audit automation
 
-*None activated yet.*
+*None activated yet.* SBOM and dependency audit gates already ship in every scaffolded project.
 
 ---
 
@@ -51,9 +50,9 @@ Original proposal: Each scaffold `source-files.md` exceeds the 5,000-token skill
 - **caching (Redis)** — response + query-level caching across all stacks
 - **transactional email** — Resend / Nodemailer integration with template scaffolding
 
-### 3. `protostar:migrate` light-adoption simplification
+### 3. Done: short `protostar:migrate` path
 
-The `@1.0.0` two-pass migrate flow for projects with minimal harness drift can be significantly shorter. Evaluate a fast-path that skips Phase 3–4 for projects that only need harness seeding.
+A project with `.claude/harness.json` takes the harness refresh and skips Phases 1–4. A project with only the marker skips Phases 1–3.
 
 ### 4. Done: NestJS `strict: true`
 
@@ -72,7 +71,7 @@ New frameworks are the only way to expand coverage (the matrix in §2 is already
 | **Flask** | Declined | Redundant with FastAPI, which owns the type-checked-API niche; Flask survives mainly for lightweight/MVP work. |
 | **Streamlit** | Declined | Prototyping / data-app tool; lacks native structure and governance, only API-level testing — contradicts the production-ready / tested / harnessed value prop. |
 
-See `CONVENTIONS.md` §6 for the mechanical steps to add a framework once one clears the gate.
+See `skills/CONVENTIONS.md` §6 for the mechanical steps to add a framework once one clears the gate.
 
 ### 6. Cross-tool support (OpenCode / OpenChamber)
 
@@ -91,9 +90,9 @@ Protostar is three layers with different portability:
 **Phased plan (demand-gated):**
 1. **Skill path-portability.** *(Done — see "Phase 1 RESOLVED" below; the open question here is closed.)* Resolve the skill base dynamically instead of hardcoding the CC plugin path, so a clone/copy loads in OpenCode (`.agents/skills/`) without edits. ⚠️ **Open design question:** a markdown skill can't easily know its own location — needs a tool-provided plugin-root variable (e.g. `${CLAUDE_PLUGIN_ROOT}` in CC, OpenCode's equivalent) or a relative-load mechanism. Must keep resolving correctly for the CC plugin. Deserves its own design pass before any router edits.
 2. **Cross-tool distribution.** Publish skills to tool-agnostic registries (`agents.toml`/skills-supply, open Agent-Skills marketplaces) so they're discoverable beyond the Claude marketplace.
-3. **OpenCode-native in-agent harness adapter.** Port the live guards (typecheck-on-edit, Stop test-gate, secret/credential guards, session recovery) to OpenCode's plugin/hook API. The *logic* is portable; the *wiring* (event names, config) is per-tool — a standing per-tool maintenance cost (the "breadth tax", now for tools). Build per tool that has real demand.
+3. **OpenCode-native in-agent harness adapter.** *(Partly done: the secret-file and git-bypass guards ship in `adapters/opencode/`; see the status table below.)* Port the live guards (typecheck-on-edit, Stop test-gate, secret/credential guards, session recovery) to OpenCode's plugin/hook API. The *logic* is portable; the *wiring* (event names, config) is per-tool — a standing per-tool maintenance cost (the "breadth tax", now for tools). Build per tool that has real demand.
 
-**What a cloned OpenCode user gets today, before any of the above:** scaffold logic (after path fix) + `AGENTS.md` conventions + the git-hook/CI enforcement — i.e. ~80% of the value, minus the in-agent live guards.
+**What a cloned OpenCode user gets today, before any of the above:** scaffold logic (after path fix) + `AGENTS.md` conventions + the git-hook/CI enforcement — i.e. ~80% of the value. In-agent guards need a per-tool adapter (status table below).
 
 #### Phase 1 spike findings (2026-06-29) — the path swap is NOT a clean win
 
@@ -156,7 +155,7 @@ The skills + `AGENTS.md` + git-hook/CI harness already run on every target tool 
 | Tool | In-agent harness adapter | Status |
 |---|---|---|
 | **Claude Code** | `.claude/hooks/` (5-event kit) | ✅ primary, complete |
-| **OpenCode / OpenChamber** | `adapters/opencode/protostar.plugin.js` | ✅ **shipped & validated live** — plugin loads in a real OpenChamber container and the `git --no-verify` guard blocks end-to-end; `hooks.test.mjs` block/allow matrix (81 cases as of 2026-10-09). (Was "Phase 3 / #17".) |
+| **OpenCode / OpenChamber** | `adapters/opencode/protostar.plugin.js` | ✅ **shipped & validated live** — plugin loads in a real OpenChamber container and the `git --no-verify` guard blocks end-to-end; `hooks.test.mjs` holds the block/allow matrix. (Was "Phase 3 / #17".) |
 | **Codex** | `adapters/codex/hook.mjs` + `hooks.json` | ✅ **done** — bash, `apply_patch` file, prompt-credential guards and the Stop test gate; shim over the shared guard core `adapters/shared/core.mjs`; tests in `adapters/codex/hooks.test.mjs`. Not proven live: tested against mocked tool APIs only. |
 | **Pi** | `adapters/pi/index.js` | ✅ **done** — bash, file, prompt-credential guards and the `agent_before_settle` test gate; shim over the shared guard core `adapters/shared/core.mjs`; tests in `adapters/pi/hooks.test.mjs`. Not proven live: tested against mocked tool APIs only. |
 | **Antigravity** | — | ⏳ **planned** (demand-gated) |
