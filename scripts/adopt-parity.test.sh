@@ -242,6 +242,22 @@ v=$(sed -n 's/^DIFF_COVER_VERSION="\(.*\)"$/\1/p' "$SK/scaffold/shared/template/
 rc=1; [ -n "$v" ] && rc=0
 check 0 "$rc" "the pin step 5a reads is there"
 
+# The first push needs a Cobertura report that holds the files adoption copies.
+step 7
+for w in cobertura coverage.include coverageReporters collectCoverageFrom; do has "$D/step" "$w" "step 7 names $w"; done
+for c in nextjs/template/vitest.config.ts nestjs/template/vitest.config.mts vite-react/template/vite.config.ts; do
+  st=${c%%/*}; c="$SK/scaffold/$c"
+  has "$D/step" "$(basename "$c")" "step 7 names the $st config"
+  has "$c" "'cobertura'" "the $st config writes the report"
+done
+step 8c
+for t in test/api/health.test.ts test/api/with-logging.test.ts; do
+  has "$D/step" "$t" "step 8c copies $t"
+  rc=1; [ -f "$SK/scaffold/nextjs/template/$t" ] && rc=0
+  check 0 "$rc" "the template holds $t"
+done
+step 8; has "$D/step" 'dist/**' "the build output is ignored before the baseline is recorded"
+
 lacks "$SK/scaffold/nextjs/template/src/app/api/health/route.ts" '_req' "the copied health route has no unused argument"
 
 echo "adopt-parity.test (part 3 is simulated): $PASS passed, $FAIL failed"

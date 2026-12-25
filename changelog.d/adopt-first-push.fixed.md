@@ -1,0 +1,1 @@
+- Adoption guide: the first push after it passes. It now adds the Cobertura reporter and `coverage.include`, copies the tests for the files it copies, and ignores the build output before the baseline is recorded. `set-coverage-floor.sh` says how to fix a one-line `test` block.

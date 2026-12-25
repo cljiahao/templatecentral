@@ -208,6 +208,25 @@ check 2 "$RC" "thresholds object without lines refuses"
 has "no single" "$OUT" "the message says why"
 hasnot "lines" "$(cfg)" "nothing written when it refuses"
 
+fx ts 'export default {
+  test: { include: ["test/**/*.test.ts"] },
+}
+'
+before=$(cfg)
+run FAKE_PCT=71
+check 2 "$RC" "a one-line test block refuses"
+has "put the test block, and any coverage block in it, on several lines" "$OUT" "one-line test block: the message says how to fix it"
+hasnot "by hand" "$OUT" "one-line test block: no floor is typed by hand"
+check "$before" "$(cfg)" "one-line test block: the config is untouched"
+fx ts 'export default {
+  test: {
+    include: ["test/**/*.test.ts"],
+  },
+}
+'
+run FAKE_PCT=71
+check 0 "$RC" "the same block on several lines is written"
+
 section "vitest: ambiguity and unsupported layouts exit 2 and write nothing"
 fx ts "$VT_COV"
 cp "$D/vitest.config.ts" "$D/vite.config.ts"
