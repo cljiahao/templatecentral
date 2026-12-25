@@ -426,6 +426,8 @@ done <<TC_PLAN
 $plan
 TC_PLAN
 
+# Said for a kept pipeline: the gates file alone no longer carries every gate.
+AZ_INCLUDE="include azure-pipelines/protostar-code-gates.yml in the job that installs the dependencies, after the install, and azure-pipelines/protostar-test-gates.yml in the job that writes the coverage report, after that step"
 # pipeline_wired <rel> <plan|disk>: succeeds when a line of a pipeline file still names the Azure steps template <rel>, or a pipeline
 # file cannot be read (fail closed); WIRED_AT then says where. The whole repository is read, because a pipeline above the project folder can include it.
 # "plan" skips an azure-pipelines.yml that this refresh is about to rewrite; "disk" reads every file as it now is. A settled (--keep) pipeline is read in both.
@@ -504,14 +506,14 @@ if [ -s "$SUPERSEDED" ]; then
     origin_ok=0
     if [ "$new" = "-" ] && printf '%s\n' "$records" | grep -qxF -- "$h $old"; then origin_ok=1; fi
     if [ "$origin_ok" -eq 0 ] && ! awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED"; then
-      case "$old" in azure-pipelines/*) add SHADOW "$old" - - "it holds your own changes, so it is kept; move them into $new, change ${old##*/} to ${new##*/} on every pipeline line that names it, delete $old, then run the refresh again"; continue ;; esac
+      case "$old" in azure-pipelines/*) add SHADOW "$old" - - "it holds your own changes, so it is kept; move them into $new, change ${old##*/} to ${new##*/} on every pipeline line that names it, delete $old, then run the refresh again$([ "${new##*/}" != protostar-gates.yml ] || printf '; also %s' "$AZ_INCLUDE")"; continue ;; esac
       add SHADOW "$old" - - "its content is not any file a release shipped, so it is project content and is kept; if it holds your own checks, move them into a .claude/hooks/local/ script, then delete it and any settings entry that names it, then run the refresh again; if it is a stale copy, delete it yourself"
       continue
     fi
     case "$ncls" in SAME | REPLACE | ADD) ;; *) add SHADOW "$old" - - "a shipped file, but $new is not in place yet; merge $new first, then run the refresh again"; continue ;; esac
     WIRED_AT=
     if { [ "$new" = "-" ] && retired_wired "$old"; } || { [ "$new" != "-" ] && stale_wired "$old" plan; }; then
-      if [ -n "$WIRED_AT" ]; then add SHADOW "$old" - - "a shipped file that a pipeline still names: $WIRED_AT; change the file name on that line to ${new##*/} and keep the rest of the path, then run the refresh again"; continue; fi
+      if [ -n "$WIRED_AT" ]; then add SHADOW "$old" - - "a shipped file that a pipeline still names: $WIRED_AT; change the file name on that line to ${new##*/} and keep the rest of the path, then run the refresh again$([ "${new##*/}" != protostar-gates.yml ] || printf '; also %s' "$AZ_INCLUDE")"; continue; fi
       add SHADOW "$old" - - "a shipped file that a settings file still runs (or could not be read); merge .claude/settings.json with harness-merge.sh, delete the hook entry that names ${old##*/}, then run the refresh again"; continue
     fi
     if [ "$new" = "-" ]; then add STALE "$old" - - "identical to the file released in ${vers:-an older version}; no longer shipped"
@@ -671,6 +673,10 @@ while IFS="$TAB" read -r cls path _; do
       [ -z "$OTHERHK" ] || echo "note: lefthook.yml will be added but the project already uses another git-hook manager (${OTHERHK# }); two managers can fight over .git/hooks, so choose one." ;;
   esac
 done <"$RES"
+# A pipeline file this run does not write stays without the includes of a new gate file.
+if awk -F "$TAB" '$1 == "ADD" && $2 ~ /^azure-pipelines\/protostar-(code|test)-gates\.yml$/ { a = 1 } $2 == "azure-pipelines.yml" && $1 ~ /^(SAME|REPLACE|ADD)$/ { w = 1 } END { exit !(a && !w) }' "$RES"; then
+  echo "note: your pipeline is kept: $AZ_INCLUDE."
+fi
 
 [ -z "$ROUTE_NOTE" ] || echo "note: $ROUTE_NOTE"
 [ -z "$ROUTE_NOTE_INFO" ] || echo "note: $ROUTE_NOTE_INFO"
