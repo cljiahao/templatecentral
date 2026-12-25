@@ -1,0 +1,1 @@
+- The live complexity check now says to restore an edited seeded file instead of only removing the ignore the refresh added for it, and the quality compare no longer lists the `.claude/.harness-base` copies as gate configuration files.
