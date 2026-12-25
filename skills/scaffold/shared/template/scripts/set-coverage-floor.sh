@@ -157,7 +157,7 @@ else
     if [ "$(grep -c '^[[:space:]]*coverage[[:space:]]*:[[:space:]]*{[[:space:]]*$' "$CFG")" -eq 1 ]; then
       PLACE=in-coverage
     else
-      [ "$(grep -c '^[[:space:]]*coverage[[:space:]]*:' "$CFG")" -eq 0 ] && [ "$(grep -c '^[[:space:]]*test[[:space:]]*:[[:space:]]*{[[:space:]]*$' "$CFG")" -eq 1 ] || refuse "$CFG has no single 'coverage: {' or 'test: {' line to add the floor to; set $CHAINKEY by hand"
+      [ "$(grep -c '^[[:space:]]*coverage[[:space:]]*:' "$CFG")" -eq 0 ] && [ "$(grep -c '^[[:space:]]*test[[:space:]]*:[[:space:]]*{[[:space:]]*$' "$CFG")" -eq 1 ] || refuse "$CFG has no single 'coverage: {' or 'test: {' line to add the floor to; put the test block, and any coverage block in it, on several lines ('test: {' alone on its line) and run this script again"
       PLACE=in-test
     fi
   fi
