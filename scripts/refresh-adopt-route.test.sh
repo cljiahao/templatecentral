@@ -776,6 +776,7 @@ seed "$T/m2" nextjs adopt
 commit_all "$T/m2" m2
 out=$(run "$T/m2" --apply)
 contains "NEXT control: printed while no baseline exists" "NEXT before the first push" "$out"
+contains "NEXT: the build step names the eslint ignores for build output" "eslint global ignores name the build output (dist/**" "$out"
 for want in 'bash scripts/smoke.sh' 'smoke_path' 'smoke_skip' 'smoke.conf'; do contains "NEXT smoke step names $want" "$want" "$(printf '%s\n' "$out" | grep '^NEXT smoke check:')"; done
 printf '# baseline\n' >"$T/m2/.claude/gate-baseline.txt"; commit_all "$T/m2" m2b
 out=$(run "$T/m2" --apply)
