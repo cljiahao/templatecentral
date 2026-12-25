@@ -48,7 +48,7 @@ Update later with `claude plugin update protostar`. This updates the plugin only
 <!-- BEGIN:rename-upgrade-steps -->
 **Installed it as `templatecentral`?** The plugin is now `protostar`, and its skills are `protostar:<skill>`. Run these one at a time, not joined with `&&`:
 
-A marketplace added with a tag or branch (for example `cljiahao/templatecentral#v8.1.0`) stays on it, so step 3 cannot find `protostar` after step 1 removed the plugin. In that case, skip steps 1 to 3, use the full move below, then do step 4.
+A marketplace added with a tag or branch (for example `cljiahao/templatecentral#<tag>`) stays on it, so step 3 cannot find `protostar` after step 1 removed the plugin. In that case, skip steps 1 to 3, use the full move below, then do step 4.
 
 1. `claude plugin uninstall templatecentral@templatecentral`. If it says "not found in installed plugins", carry on.
 2. `claude plugin marketplace update templatecentral`
