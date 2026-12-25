@@ -2,14 +2,14 @@
 # Git-hook install and shim check for the Python stack.
 # Why: `lefthook install` writes hook files that name this virtual environment by absolute path. When the folder moves or the environment is recreated, that path points nowhere, and the stock shim then prints "Can't find lefthook in PATH" and exits 0, so commits and pushes pass with no gate. This script changes that last fallback to refuse with a repair message.
 # Usage: bash scripts/hook-shim.sh install   run lefthook install from .venv (or PATH), then make every hook refuse when its runner is missing
-#        bash scripts/hook-shim.sh check     list hooks that are missing or unsafe; re-apply the refusal when a plain lefthook install replaced it. Exit 1 on a missing hook or an unknown shim shape.
+#        bash scripts/hook-shim.sh check     list hooks that are missing or unsafe; re-apply the refusal when a plain lefthook install replaced it. A refusal an older release wrote is left as it is. Exit 1 on a missing hook, an unknown shim shape or a hook that is not executable.
 # check runs first in pre-commit and pre-push, and from the session-start hook, which only prints the result.
 # Limits: a hook that never runs (the .git/hooks file deleted, core.hooksPath changed, git commit --no-verify) cannot run this check; the session-start line, block-no-verify.sh and CI cover those.
 set -uo pipefail
 
 REPAIR="bash scripts/hook-shim.sh install"
 MARK='protostar: lefthook not found, hook refused'
-# The line an older release wrote. It still refuses, and it is rewritten with the new one.
+# The line an older release wrote. It refuses just as well, so check leaves it: all branches of a clone share the git hooks, and a branch with the older script does not know the new line. install writes the new line.
 OLD_MARK='templatecentral: lefthook not found, hook refused'
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || { echo "hook-shim: cannot enter the project folder." >&2; exit 1; }
@@ -83,10 +83,7 @@ case "$mode" in
     for h in $(wanted_hooks); do
       if [ ! -f "$hooks_dir/$h" ]; then echo "hook-shim: git hook $h is missing, so commits and pushes run no gate; run: $REPAIR" >&2; rc=1; continue; fi
       st=$(shim_state "$hooks_dir/$h")
-      if [ "$st" = old ]; then
-        # The older line refuses too, so a failed rewrite is not a failed check.
-        patch "$hooks_dir/$h" || true
-      elif [ "$st" != ok ]; then
+      if [ "$st" != ok ] && [ "$st" != old ]; then
         patch "$hooks_dir/$h" || { echo "hook-shim: git hook $h has a shape this script does not know; run: $REPAIR" >&2; rc=1; continue; }
         echo "hook-shim: re-applied the refusal to git hook $h (lefthook install had replaced it)." >&2
       fi
