@@ -721,8 +721,16 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                           'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
                           'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
                           'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
-                          'trap \'rm -f "$tmp"\' EXIT\n'
-                          'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
+                          'own=$(mktemp "$RUNNER_TEMP/ci-gates-pr.XXXXXX")\n'
+                          'trap \'rm -f "$tmp" "$own"\' EXIT\n'
+                          'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then\n'
+                          '  git show "$mbase:.claude/ci-gates.sh" > "$tmp"\n'
+                          '  if grep -qE \'^[[:space:]]*([a-z-]+\\|)*ratchet[)|]\' "$tmp"; then\n'
+                          '    # The PR\'s own file is put back afterwards, so nothing later runs the base copy.\n'
+                          '    if [ -f .claude/ci-gates.sh ]; then cp .claude/ci-gates.sh "$own"; trap \'cp "$own" .claude/ci-gates.sh; rm -f "$tmp" "$own"\' EXIT; else trap \'rm -f .claude/ci-gates.sh "$tmp" "$own"\' EXIT; fi\n'
+                          '    cp "$tmp" .claude/ci-gates.sh\n'
+                          '  else echo "::notice::the base branch predates the gate ratchet; the PR\'s own ci-gates.sh runs it"; fi\n'
+                          'fi\n'
                           'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'),
                          ('dependency review at high',
                           'dependency-review',
@@ -776,8 +784,16 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                           'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
                           'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
                           'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
-                          'trap \'rm -f "$tmp"\' EXIT\n'
-                          'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
+                          'own=$(mktemp "$RUNNER_TEMP/ci-gates-pr.XXXXXX")\n'
+                          'trap \'rm -f "$tmp" "$own"\' EXIT\n'
+                          'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then\n'
+                          '  git show "$mbase:.claude/ci-gates.sh" > "$tmp"\n'
+                          '  if grep -qE \'^[[:space:]]*([a-z-]+\\|)*ratchet[)|]\' "$tmp"; then\n'
+                          '    # The PR\'s own file is put back afterwards, so nothing later runs the base copy.\n'
+                          '    if [ -f .claude/ci-gates.sh ]; then cp .claude/ci-gates.sh "$own"; trap \'cp "$own" .claude/ci-gates.sh; rm -f "$tmp" "$own"\' EXIT; else trap \'rm -f .claude/ci-gates.sh "$tmp" "$own"\' EXIT; fi\n'
+                          '    cp "$tmp" .claude/ci-gates.sh\n'
+                          '  else echo "::notice::the base branch predates the gate ratchet; the PR\'s own ci-gates.sh runs it"; fi\n'
+                          'fi\n'
                           'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'),
                          ('dependency review at high',
                           'dependency-review',
@@ -856,6 +872,15 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                             '  trap \'rm -f "$tmp"\' EXIT\n'
                             '  if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q \'verify-harness --base:\' "$tmp"; then bash "$tmp" --base "origin/$branch"; else echo "the base branch predates the harness base check; the first harness refresh adds it"; fi\n'
                             'fi\n'),
+                           ('Change size (the PR stays within the line and file budget)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh changesize "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
+                           ('Red on base (the test of a fix fails against the base branch)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh redonbase "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
+                           ('Build for the contract gate (NestJS only; it reads dist/)', '(gates include)', 'bash',
+                             'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
+                           ('Duplicate tests (no two cases with the same body and context)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh duptests'),
+                           ('Exclude reasons (every coverage, Sonar and mutation exclude has a reason)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh exclusions'),
+                           ('API contract (the code\'s OpenAPI document equals the committed openapi.json)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
+                           ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle'),
+                           ('Smoke (the app starts and answers 2xx on its health route or root page; it builds only when no earlier gate built these sources)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh smoke'),
                            ('Gate ratchet (no gate weaker than the base branch)',
                             '(gates include)',
                             'bash',
@@ -866,19 +891,18 @@ MANIFEST = {'github-ts': {'file': 'github-ts/.github/workflows/ci.yml',
                             '  if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\n'
                             '  if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi\n'
                             '  tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates.XXXXXX")\n'
-                            '  trap \'rm -f "$tmp"\' EXIT\n'
-                            '  if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
+                            '  own=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates-pr.XXXXXX")\n'
+                            '  trap \'rm -f "$tmp" "$own"\' EXIT\n'
+                            '  if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then\n'
+                            '    git show "$mbase:.claude/ci-gates.sh" > "$tmp"\n'
+                            '    if grep -qE \'^[[:space:]]*([a-z-]+\\|)*ratchet[)|]\' "$tmp"; then\n'
+                            '      # The PR\'s own file is put back afterwards, so nothing later runs the base copy.\n'
+                            '      if [ -f .claude/ci-gates.sh ]; then cp .claude/ci-gates.sh "$own"; trap \'cp "$own" .claude/ci-gates.sh; rm -f "$tmp" "$own"\' EXIT; else trap \'rm -f .claude/ci-gates.sh "$tmp" "$own"\' EXIT; fi\n'
+                            '      cp "$tmp" .claude/ci-gates.sh\n'
+                            '    else echo "the base branch predates the gate ratchet; the PR\'s own ci-gates.sh runs it"; fi\n'
+                            '  fi\n'
                             'fi\n'
-                            'bash .claude/ci-gates.sh ratchet "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'),
-                           ('Change size (the PR stays within the line and file budget)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh changesize "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
-                           ('Red on base (the test of a fix fails against the base branch)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh redonbase "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
-                           ('Build for the contract gate (NestJS only; it reads dist/)', '(gates include)', 'bash',
-                             'set -euo pipefail\nif [ -f nest-cli.json ]; then bash scripts/smoke.sh --build-only; fi\n'),
-                           ('Duplicate tests (no two cases with the same body and context)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh duptests'),
-                           ('Exclude reasons (every coverage, Sonar and mutation exclude has a reason)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh exclusions'),
-                           ('API contract (the code\'s OpenAPI document equals the committed openapi.json)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh contract "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'),
-                           ('Bundle size (gzip JS and CSS within .claude/bundle-budget.txt)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh bundle'),
-                           ('Smoke (the app starts and answers 2xx on its health route or root page; it builds only when no earlier gate built these sources)', '(gates include)', 'bash', 'bash .claude/ci-gates.sh smoke')]}}
+                            'bash .claude/ci-gates.sh ratchet "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n')]}}
 
 # Full pin of every job and step: for each job the exact non-step keys (runs-on, timeout, strategy, outputs, needs, if,
 # permissions, defaults, env, container) and the full ordered list of steps with every key except name/displayName; a
@@ -983,8 +1007,16 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                   'if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then echo "::error::origin/$BASE_REF not found; check out with fetch-depth: 0"; exit 1; fi\n'
                                                   'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
                                                   'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
-                                                  'trap \'rm -f "$tmp"\' EXIT\n'
-                                                  'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
+                                                  'own=$(mktemp "$RUNNER_TEMP/ci-gates-pr.XXXXXX")\n'
+                                                  'trap \'rm -f "$tmp" "$own"\' EXIT\n'
+                                                  'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then\n'
+                                                  '  git show "$mbase:.claude/ci-gates.sh" > "$tmp"\n'
+                                                  '  if grep -qE \'^[[:space:]]*([a-z-]+\\|)*ratchet[)|]\' "$tmp"; then\n'
+                                                  '    # The PR\'s own file is put back afterwards, so nothing later runs the base copy.\n'
+                                                  '    if [ -f .claude/ci-gates.sh ]; then cp .claude/ci-gates.sh "$own"; trap \'cp "$own" .claude/ci-gates.sh; rm -f "$tmp" "$own"\' EXIT; else trap \'rm -f .claude/ci-gates.sh "$tmp" "$own"\' EXIT; fi\n'
+                                                  '    cp "$tmp" .claude/ci-gates.sh\n'
+                                                  '  else echo "::notice::the base branch predates the gate ratchet; the PR\'s own ci-gates.sh runs it"; fi\n'
+                                                  'fi\n'
                                                   'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'}],
                          'dependency-review': [{'uses': 'actions/dependency-review-action',
                                                 'with': {'fail-on-severity': 'high'}}]}},
@@ -1003,10 +1035,10 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                     {'task': 'Cache@2',
                                      'inputs': {'key': 'tc-tools | "$(Agent.OS)" | .claude/ci-gates.sh',
                                                 'path': '$(Pipeline.Workspace)/tc-tools'}},
-                                    {'template': 'azure-pipelines/protostar-gates.yml'},
                                     {'bash': 'pnpm run check'},
                                     {'bash': 'bash scripts/check-shared-gates.sh duplication'},
-                                    {'bash': 'bash .claude/ci-gates.sh deadcode'}],
+                                    {'bash': 'bash .claude/ci-gates.sh deadcode'},
+                                    {'template': 'azure-pipelines/protostar-gates.yml'}],
                         'test': [{'checkout': 'self'},
                                  {'task': 'NodeTool@0', 'inputs': {'versionSpec': '26.x'}},
                                  {'bash': 'npm install -g "$(node -p '
@@ -1160,9 +1192,16 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                      'if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "::error::no merge base with '
                                      'origin/$BASE_REF; check out with fetch-depth: 0"; exit 1; fi\n'
                                      'tmp=$(mktemp "$RUNNER_TEMP/ci-gates.XXXXXX")\n'
-                                     'trap \'rm -f "$tmp"\' EXIT\n'
-                                     'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show '
-                                     '"$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
+                                     'own=$(mktemp "$RUNNER_TEMP/ci-gates-pr.XXXXXX")\n'
+                                     'trap \'rm -f "$tmp" "$own"\' EXIT\n'
+                                     'if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then\n'
+                                     '  git show "$mbase:.claude/ci-gates.sh" > "$tmp"\n'
+                                     '  if grep -qE \'^[[:space:]]*([a-z-]+\\|)*ratchet[)|]\' "$tmp"; then\n'
+                                     '    # The PR\'s own file is put back afterwards, so nothing later runs the base copy.\n'
+                                     '    if [ -f .claude/ci-gates.sh ]; then cp .claude/ci-gates.sh "$own"; trap \'cp "$own" .claude/ci-gates.sh; rm -f "$tmp" "$own"\' EXIT; else trap \'rm -f .claude/ci-gates.sh "$tmp" "$own"\' EXIT; fi\n'
+                                     '    cp "$tmp" .claude/ci-gates.sh\n'
+                                     '  else echo "::notice::the base branch predates the gate ratchet; the PR\'s own ci-gates.sh runs it"; fi\n'
+                                     'fi\n'
                                      'bash .claude/ci-gates.sh ratchet "$BASE_REF"\n'}],
             'dependency-review': [{'uses': 'actions/dependency-review-action', 'with': {'fail-on-severity': 'high'}}]}},
  'azure-py': {'jobs': {'gates': {'timeoutInMinutes': 20}, 'lint': {'timeoutInMinutes': 20}, 'tests': {'timeoutInMinutes': 20}},
@@ -1268,18 +1307,6 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                         '  trap \'rm -f "$tmp"\' EXIT\n'
                                                         '  if git show "$mbase:.claude/verify-harness.sh" > "$tmp" 2>/dev/null && grep -q \'verify-harness --base:\' "$tmp"; then bash "$tmp" --base "origin/$branch"; else echo "the base branch predates the harness base check; the first harness refresh adds it"; fi\n'
                                                         'fi\n'},
-                                               {'bash': 'set -euo pipefail\n'
-                                                        'branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'
-                                                        'branch="${branch#refs/heads/}"\n'
-                                                        'if [ -n "$branch" ]; then\n'
-                                                        '  if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\n'
-                                                        '  if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi\n'
-                                                        '  tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates.XXXXXX")\n'
-                                                        '  trap \'rm -f "$tmp"\' EXIT\n'
-                                                        '  if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then git show "$mbase:.claude/ci-gates.sh" > "$tmp"; cp "$tmp" .claude/ci-gates.sh; fi\n'
-                                                        'fi\n'
-                                                        'bash .claude/ci-gates.sh ratchet "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n',
-                                                'env': {'LABELS': '$(LABELS)'}},
                                                {'bash': 'bash .claude/ci-gates.sh changesize '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh redonbase '
@@ -1290,7 +1317,27 @@ PINNED = {'github-ts': {'jobs': {'quality': {'runs-on': 'ubuntu-latest', 'timeou
                                                {'bash': 'bash .claude/ci-gates.sh contract '
                                                         '"${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"'},
                                                {'bash': 'bash .claude/ci-gates.sh bundle'},
-                                               {'bash': 'bash .claude/ci-gates.sh smoke'}]}}}
+                                               {'bash': 'bash .claude/ci-gates.sh smoke'},
+                                               {'bash': 'set -euo pipefail\n'
+                                                        'branch="${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n'
+                                                        'branch="${branch#refs/heads/}"\n'
+                                                        'if [ -n "$branch" ]; then\n'
+                                                        '  if ! base_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}"); then echo "##vso[task.logissue type=error]origin/$branch not found; check out with fetchDepth: 0"; exit 1; fi\n'
+                                                        '  if ! mbase=$(git merge-base "$base_sha" HEAD); then echo "##vso[task.logissue type=error]no merge base with origin/$branch; check out with fetchDepth: 0"; exit 1; fi\n'
+                                                        '  tmp=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates.XXXXXX")\n'
+                                                        '  own=$(mktemp "${AGENT_TEMPDIRECTORY:-${TMPDIR:-/tmp}}/ci-gates-pr.XXXXXX")\n'
+                                                        '  trap \'rm -f "$tmp" "$own"\' EXIT\n'
+                                                        '  if git cat-file -e "$mbase:.claude/ci-gates.sh" 2>/dev/null; then\n'
+                                                        '    git show "$mbase:.claude/ci-gates.sh" > "$tmp"\n'
+                                                        '    if grep -qE \'^[[:space:]]*([a-z-]+\\|)*ratchet[)|]\' "$tmp"; then\n'
+                                                        '      # The PR\'s own file is put back afterwards, so nothing later runs the base copy.\n'
+                                                        '      if [ -f .claude/ci-gates.sh ]; then cp .claude/ci-gates.sh "$own"; trap \'cp "$own" .claude/ci-gates.sh; rm -f "$tmp" "$own"\' EXIT; else trap \'rm -f .claude/ci-gates.sh "$tmp" "$own"\' EXIT; fi\n'
+                                                        '      cp "$tmp" .claude/ci-gates.sh\n'
+                                                        '    else echo "the base branch predates the gate ratchet; the PR\'s own ci-gates.sh runs it"; fi\n'
+                                                        '  fi\n'
+                                                        'fi\n'
+                                                        'bash .claude/ci-gates.sh ratchet "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"\n',
+                                                'env': {'LABELS': '$(LABELS)'}}]}}}
 
 for _h, _p in PINNED.items():
     MANIFEST[_h]["pins"] = _p
@@ -1414,6 +1461,17 @@ for host, rel in files.items():
             a, b = step_bounds(lines, n)
             if not any(re.match(r"^\s*if-no-files-found:\s*error\s*$", lines[k]) for k in range(a, b)):
                 errors.append(f"{rel}:{n + 1}: upload-artifact step must keep `if-no-files-found: error`")
+# A step after a failed one never runs, so the gate ratchet is the last step of its Azure job: a red ratchet skips no check.
+def ratchet_last_errors():
+    steps = yaml.safe_load(open(f"{root}/azure/azure-pipelines/protostar-gates.yml"))["steps"]
+    if "ci-gates.sh ratchet" not in str(steps[-1].get("bash", "")):
+        errors.append("azure/azure-pipelines/protostar-gates.yml: the gate ratchet is not the last step")
+    for rel in ("azure-ts/azure-pipelines.yml", "azure-py/azure-pipelines.yml"):
+        for job in yaml.safe_load(open(f"{root}/{rel}"))["jobs"]:
+            used = [s.get("template") for s in job["steps"]]
+            if "azure-pipelines/protostar-gates.yml" in used and used[-1] != "azure-pipelines/protostar-gates.yml":
+                errors.append(f"{rel}: the gate ratchet is not the last step of job {job['job']}")
+ratchet_last_errors()
 gates = "azure/azure-pipelines/protostar-gates.yml"
 for i, l in enumerate(open(f"{root}/{gates}").read().split("\n")):
     code = re.sub(r"\s#\s.*$", "", l)
@@ -1469,6 +1527,9 @@ PY
     if [[ "$res" == 0 ]]; then ok "mutation caught by a probe: $label"; else bad "mutation not caught by its probe: $label ($res)"; fi
   fi
 }
+mutate "a step after the ratchet in the gates include (azure gates)" azure/azure-pipelines/protostar-gates.yml '    displayName: Gate ratchet (no gate weaker than the base branch)\n    env: { LABELS: $(LABELS) }' '    displayName: Gate ratchet (no gate weaker than the base branch)\n    env: { LABELS: $(LABELS) }\n  - bash: echo later' static "the gate ratchet is not the last step"
+mutate "a step after the gates include (azure-ts)" azure-ts/azure-pipelines.yml '      - template: azure-pipelines/protostar-gates.yml\n' '      - template: azure-pipelines/protostar-gates.yml\n      - bash: echo later\n' static "the gate ratchet is not the last step of job quality"
+mutate "a step after the gates include (azure-py)" azure-py/azure-pipelines.yml '      - template: azure-pipelines/protostar-gates.yml\n' '      - template: azure-pipelines/protostar-gates.yml\n      - bash: echo later\n' static "the gate ratchet is not the last step of job gates"
 mutate "|| true after the diffcover gate (github-ts)" github-ts/.github/workflows/ci.yml 'bash .claude/ci-gates.sh diffcover "$BASE_REF"' 'bash .claude/ci-gates.sh diffcover "$BASE_REF" || true' static
 mutate "|| echo after the diffcover gate (azure-py)" azure-py/azure-pipelines.yml 'ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}"' 'ci-gates.sh diffcover "${SYSTEM_PULLREQUEST_TARGETBRANCH:-}" || echo ignored' static
 mutate "diffcover gate replaced (github-py)" github-py/.github/workflows/ci.yml 'run: bash .claude/ci-gates.sh diffcover "$BASE_REF"' 'run: echo skipped' static

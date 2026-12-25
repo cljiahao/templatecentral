@@ -828,5 +828,87 @@ check 1 "$(printf '%s\n' "$OUT" | grep -c -F -- "$P")" "adoption output names th
 adopt_smoke adopt_smoke_labelled allow-gate-change
 check 0 "$EC" "adoption with smoke.conf passes with the label ($OUT)"
 
+# The seeded CI step around the ratchet, run as each host runs it, against merge bases from before and after the ratchet.
+CIT="$REPO_ROOT/skills/scaffold/shared/template-ci"
+# step_text <yaml>: the body of the one block step that calls the ratchet.
+step_text() {
+  python3 - "$1" <<'PY'
+import sys
+lines = open(sys.argv[1]).read().split("\n")
+def block(k):
+    ind = len(lines[k]) - len(lines[k].lstrip())
+    out = []
+    for l in lines[k + 1:]:
+        if l.strip() and len(l) - len(l.lstrip()) <= ind + (2 if lines[k].lstrip().startswith("- ") else 0):
+            break
+        out.append(l)
+    pad = min(len(l) - len(l.lstrip()) for l in out if l.strip())
+    return "\n".join(l[pad:] for l in out)
+found = [block(k) for k, l in enumerate(lines) if l.strip() in ("run: |", "- bash: |")]
+found = [b for b in found if "ci-gates.sh ratchet" in b]
+assert len(found) == 1, found
+print(found[0])
+PY
+}
+OLD_COPY='#!/usr/bin/env bash
+# A comment naming the ratchet is not the command. A copy from a 7.x release: its closed gate list answers any other name with the usage line.
+echo "usage: ci-gates.sh <secrets|changelog|readme|comments|deps> [base-branch]"
+exit 2'
+# step_repo <name> <base ci-gates: old|now|seven|none>: main holds the base, branch feat holds an honest upgrade to the current harness.
+# The stub written for "seven" must keep its $1 unexpanded.
+# shellcheck disable=SC2016
+step_repo() {
+  w="$T/$1"; mkdir -p "$w/scripts" "$w/.claude" "$w.rt"; git init -q -b main "$w"
+  printf 'export default { test: { coverage: { thresholds: { lines: 80, branches: 80 } } } }\n' > "$w/vitest.config.ts"
+  printf '{}\n' > "$w/.claude/harness.json"
+  case $2 in
+    old) printf '%s\n' "$OLD_COPY" > "$w/.claude/ci-gates.sh" ;;
+    now) cp "$SEEDT/.claude/ci-gates.sh" "$w/.claude/"; cp "$SEED/gate-ratchet.sh" "$SEED/lib.sh" "$w/scripts/"; printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' > "$w/.claude/gates.txt" ;;
+    none) rm "$w/.claude/harness.json" ;; # an adoption base
+    seven) printf '#!/usr/bin/env bash\ncase "$1" in\n  ratchet)\n    exit 7 ;;\nesac\n' > "$w/.claude/ci-gates.sh" ;;
+  esac
+  git -C "$w" add -A && git -C "$w" commit -q -m base && git -C "$w" update-ref refs/remotes/origin/main HEAD && git -C "$w" checkout -q -b feat
+  cp "$SEED/gate-ratchet.sh" "$SEED/lib.sh" "$w/scripts/"; cp "$SEEDT/.claude/ci-gates.sh" "$w/.claude/"
+  printf 'ratchet|scripts/gate-ratchet.sh|ci-gates.sh ratchet\n' > "$w/.claude/gates.txt"
+  git -C "$w" add -A && git -C "$w" commit -q --allow-empty -m upgrade
+}
+weaken() { sed -i.b 's/lines: 80/lines: 50/' "$w/vitest.config.ts" && rm -f "$w/vitest.config.ts.b" && git -C "$w" commit -q -am weaken; }
+neuter() { printf '#!/usr/bin/env bash\nexit 0\n' > "$w/.claude/ci-gates.sh"; git -C "$w" commit -q -am neuter; }
+# run_step <branch>: sets OUT and EC, and KEPT to 0 when the workspace ci-gates.sh still is the committed one.
+run_step() {
+  if [ "$HOST" = azure ]; then OUT=$(cd "$w" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u LABELS SYSTEM_PULLREQUEST_TARGETBRANCH="refs/heads/$1" AGENT_TEMPDIRECTORY="$w.rt" bash -c "$STEP" 2>&1); EC=$?
+  else OUT=$(cd "$w" && env -u CI -u TF_BUILD -u GITHUB_ACTIONS -u LABELS BASE_REF="$1" RUNNER_TEMP="$w.rt" bash -c "$STEP" 2>&1); EC=$?; fi
+  git -C "$w" diff --quiet HEAD -- .claude/ci-gates.sh; KEPT=$?
+}
+said() { printf '%s\n' "$OUT" | grep -c -F -- "$1"; }
+PREDATES='predates the gate ratchet'
+for HOST in github-ts github-py azure; do
+  if [ "$HOST" = azure ]; then STEP=$(step_text "$CIT/azure/azure-pipelines/protostar-gates.yml"); else STEP=$(step_text "$CIT/$HOST/.github/workflows/ci.yml"); fi
+
+  step_repo "s_old_$HOST" old; run_step main
+  check "0 1 0 0" "$EC $(said "$PREDATES") $(said 'usage:') $KEPT" "$HOST: pre-ratchet base, honest upgrade: the PR copy runs the ratchet ($OUT)"
+  weaken; run_step main
+  check "1 1 0" "$EC $(said 'WEAKENED vitest.config.ts') $KEPT" "$HOST: pre-ratchet base, weakened gate: the PR copy's ratchet is red ($OUT)"
+
+  step_repo "s_now_$HOST" now; run_step main
+  check "0 0 0" "$EC $(said "$PREDATES") $KEPT" "$HOST: ratchet base, honest PR: green ($OUT)"
+  neuter; run_step main
+  check "0 0" "$EC $KEPT" "$HOST: ratchet base, a neutered PR copy alone is restored after the run ($OUT)"
+  weaken; run_step main
+  check "1 1 0" "$EC $(said 'WEAKENED vitest.config.ts') $KEPT" "$HOST: ratchet base, a neutered ratchet does not judge: the base copy is red ($OUT)"
+
+  step_repo "s_seven_$HOST" seven; run_step main
+  check "7 0" "$EC $KEPT" "$HOST: the ratchet's exit code survives the restore ($OUT)"
+  git -C "$w" rm -q .claude/ci-gates.sh && git -C "$w" commit -q -m drop; run_step main
+  check "7 absent" "$EC $([ -e "$w/.claude/ci-gates.sh" ] && echo present || echo absent)" "$HOST: a PR without ci-gates.sh is judged by the base copy, which does not stay ($OUT)"
+
+  step_repo "s_none_$HOST" none; run_step main
+  check "0 0 0" "$EC $(said "$PREDATES") $KEPT" "$HOST: base without ci-gates.sh: the PR copy runs ($OUT)"
+  run_step nosuch
+  check "1 1" "$EC $(said 'origin/nosuch not found')" "$HOST: missing base branch is an error ($OUT)"
+  git -C "$w" update-ref refs/remotes/origin/lone "$(git -C "$w" commit-tree -m lone 'HEAD^{tree}')"; run_step lone
+  check "1 1" "$EC $(said 'no merge base')" "$HOST: missing merge base is an error ($OUT)"
+done
+
 echo "gate-ratchet.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
