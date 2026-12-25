@@ -19,6 +19,8 @@ has() { if [[ "$2" == *"$1"* ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)
 T=$(mktemp -d "${TMPDIR:-/tmp}/verify-harness-base.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# No background maintenance in any fixture: it rewrites .git while a fixture is being copied.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false
 sha() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 -- "$1" | cut -d' ' -f1; else sha256sum -- "$1" | cut -d' ' -f1; fi; }
 
 # Files under the manifest: the ones the refresh hashes (scripts/, .claude/) and two root files the guarded pattern names.
@@ -766,7 +768,8 @@ az_run() {
   MISS=$(printf '%s\n' "$OUT" | sed -n 's/^GATE MISSING: \([a-z]*\) is not run by the Azure.*/\1/p' | sort | tr '\n' ' ')
 }
 # az_copy <name>: a fresh copy of the scaffold in $AZBASE. Sets D.
-az_copy() { D="$T/$1"; cp -Rp "$AZBASE" "$D"; }
+az_cp() { cp -Rp "$1" "$2" || { echo "verify-harness-base.test.sh: fixture copy of $1 failed" >&2; exit 2; }; }
+az_copy() { D="$T/$1"; az_cp "$AZBASE" "$D"; }
 # az_pipe <line>...: the project's own root pipeline, one line per argument, with its manifest hash kept current so only the include check can fail.
 az_pipe() {
   local old new
@@ -901,10 +904,10 @@ az_run; check 1 "$EC" "az probe p: the base snapshot is not an entry point ($OUT
 has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe p: the gates are missing"
 
 # A project in a subfolder (mono/app): a leading / is the repository root, as Azure reads it.
-MONO="$T/mono"; mkdir -p "$MONO"; cp -Rp "$AZBASE" "$MONO/app"; rm -rf "$MONO/app/.git"
+MONO="$T/mono"; mkdir -p "$MONO"; az_cp "$AZBASE" "$MONO/app"; rm -rf "$MONO/app/.git"
 echo 'fastapi' >> "$MONO/app/requirements.txt" # the stack comes from the project's files when it is not at the repository root
 (cd "$MONO" && git init -q -b main . && git add -A && git commit -q -m scaffold)
-az_sub() { rm -rf "${T:?}/$1"; cp -Rp "$MONO" "$T/$1"; D="$T/$1/app"; }
+az_sub() { rm -rf "${T:?}/$1"; az_cp "$MONO" "$T/$1"; D="$T/$1/app"; }
 az_sub azs-control; az_run; check 0 "$EC" "az probe q (control): the seeded pipeline passes in a subfolder ($OUT)"
 for form in slash relative updown; do
   az_sub "azs-$form"
@@ -912,7 +915,7 @@ for form in slash relative updown; do
   az_pipe 'steps:' "  - template: ${pre}azure-pipelines/protostar-gates.yml" "  - template: ${pre}azure-pipelines/protostar-code-gates.yml" "  - template: ${pre}azure-pipelines/protostar-test-gates.yml"
   az_run; check 0 "$EC" "az probe q ($form): a subfolder project's include counts ($OUT)"
 done
-az_sub azs-root; cp -Rp "$D/azure-pipelines" "$D/../azure-pipelines"
+az_sub azs-root; az_cp "$D/azure-pipelines" "$D/../azure-pipelines"
 az_pipe 'steps:' '  - template: /azure-pipelines/protostar-gates.yml' '  - template: /azure-pipelines/protostar-code-gates.yml' '  - template: /azure-pipelines/protostar-test-gates.yml'
 az_run; check 1 "$EC" "az probe q (root): /azure-pipelines from a subfolder is the repository root's ($OUT)"
 has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe q (root): the gates are missing"
@@ -930,6 +933,25 @@ for form in outside symlink linkdir linkup; do
   az_pipe 'steps:' "$line" "  - template: azure-pipelines/protostar-code-gates.yml" "  - template: azure-pipelines/protostar-test-gates.yml"
   az_run; check 1 "$EC" "az probe r ($form): not counted in a subfolder project ($OUT)"
   has "GATE MISSING: secrets is not run by the Azure" "$OUT" "az probe r ($form): the gates are missing"
+done
+
+# The user's git environment, git config and file names do not change the result.
+# A commit hook of a linked worktree runs with GIT_DIR set.
+az_sub azt; az_pipe 'steps:' '  - template: /app/azure-pipelines/protostar-gates.yml' '  - template: /app/azure-pipelines/protostar-code-gates.yml' '  - template: /app/azure-pipelines/protostar-test-gates.yml'; (cd "$D/.." && git commit -q -am root-paths && git worktree add -q -b wt "$T/azt-wt") || { echo "verify-harness-base.test.sh: git worktree add failed" >&2; exit 2; }
+printf '#!/usr/bin/env bash\ncd app && bash .claude/verify-harness.sh > "%s/azt.out" 2>&1\n' "$T" > "$D/../.git/hooks/pre-commit"; chmod +x "$D/../.git/hooks/pre-commit"
+(cd "$T/azt-wt" && git commit -q --allow-empty -m probe > /dev/null 2>&1); check 0 "$?" "az probe s: the pre-commit hook of a linked worktree passes ($(cat "$T/azt.out" 2>&1))"
+az_copy azu; az_second 'steps:' "$UP_G" "$UP_C" "$UP_T"; (cd "$D" && git add pipelines && git config color.ui always)
+az_run; check 0 "$EC" "az probe t: color.ui=always ($OUT)"
+az_sub azv; az_second 'steps:' "$UP_G" '  - template: /app/azure-pipelines/protostar-code-gates.yml' "$UP_T"; (cd "$D" && git add pipelines && git config grep.fullName true)
+az_run; check 0 "$EC" "az probe u: grep.fullName=true in a subfolder project ($OUT)"
+az_copy azw; az_second 'steps:' "$UP_G" "$UP_C" "$UP_T"; (cd "$D" && git add pipelines)
+export GIT_LITERAL_PATHSPECS=1; az_run; unset GIT_LITERAL_PATHSPECS
+check 0 "$EC" "az probe v: GIT_LITERAL_PATHSPECS=1 ($OUT)"
+# -b.yml also runs the test gates itself, so its own text must be read.
+for name in 'a=b.yml' '-b.yml'; do
+  az_copy "azx-${name%.yml}"; printf '%s\n' 'steps:' '  - template: azure-pipelines/protostar-gates.yml' '  - template: azure-pipelines/protostar-code-gates.yml' '  - bash: bash .claude/ci-gates.sh testcount' '  - bash: bash .claude/ci-gates.sh diffcover main' > "$D/$name"
+  (cd "$D" && git add -- "$name"); az_pipe 'steps:' '  - bash: ./deploy.sh'
+  az_run; check 0 "$EC" "az probe w ($name): a second pipeline with this name passes ($OUT)"
 done
 
 [ "$FAIL" -eq 0 ] && echo "verify-harness-base.test.sh: $PASS checks passed" || echo "verify-harness-base.test.sh: $FAIL failed, $PASS passed"

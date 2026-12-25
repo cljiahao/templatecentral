@@ -335,7 +335,7 @@ fi
 # Gate manifest: every gate in .claude/gates.txt must be run by lefthook (when it names a command) and by each CI host's files.
 gates=".claude/gates.txt"
 [ -f "$gates" ] || { echo "verify-harness: $gates missing" >&2; exit 2; }
-code_of() { for f in "$@"; do if [ -f "$f" ]; then grep -vE '^[[:space:]]*#' "$f" || true; fi; done; }
+code_of() { for f in "$@"; do if [ -f "$f" ]; then grep -vE '^[[:space:]]*#' < "$f" || true; fi; done; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 # Every gate id this harness ships. A deleted gates.txt row cannot drop a gate, and test-harness-kit pins this list to the seeded gates.txt.
 required_gates="harness harnessbase docs testbudget secrets deps changelog comments duptests exclusions deadcode contract importlinter pysonar ratchet supplychain workflows envexample dockerfile workarounds licences sbom changesize bundle testcount redonbase diffcover duplication smoke"
@@ -382,8 +382,10 @@ az_includes() {
       if ($0 ~ /^".*"$/ || $0 ~ /^\047.*\047$/) $0 = substr($0, 2, length($0) - 2)
       print
     }
-  ' "$1"
+  ' < "$1"
 }
+# git as it is in this folder: a hook of a linked worktree exports GIT_DIR, which moves the top of the tree here, and pathspec variables change what a pattern matches.
+az_git() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS git "$@"; }
 # az_resolve <including file> <value>: sets az_path to the project path of a regular file that is not reached through a symlink, or to nothing (another repository, a variable, outside the project). The walk is in repository coordinates: az_prefix is the project's folder in the repository ("app/") and az_up leads from the project to the repository root ("../").
 az_resolve() {
   local v=$2 p part out="" IFS=/
@@ -416,8 +418,8 @@ az_add() {
 az_seen=$nl; az_on=""; az_prefix=""; az_up=""
 if [ -f azure-pipelines.yml ]; then
   az_on=1; az_files=(); ai=0
-  az_prefix=$(git rev-parse --show-prefix 2>/dev/null) || az_prefix=""
-  az_up=$(git rev-parse --show-cdup 2>/dev/null) || az_up=""
+  az_prefix=$(az_git rev-parse --show-prefix 2>/dev/null) || az_prefix=""
+  az_up=$(az_git rev-parse --show-cdup 2>/dev/null) || az_up=""
   az_add azure-pipelines.yml
   # A second pipeline: a tracked YAML file with an include that resolves to a gate file. One git grep finds the candidates; .claude/ holds the base snapshot, not pipelines.
   gate_nl="$nl$(printf '%s\n' "${az_gate_files[@]}")$nl"
@@ -427,7 +429,7 @@ if [ -f azure-pipelines.yml ]; then
       az_resolve "$af" "$av"
       if [ -n "$az_path" ] && in_list "$gate_nl" "$az_path"; then az_add "$af"; break; fi
     done < <(az_includes "$af")
-  done < <(git grep -z -l -F -e protostar-gates.yml -e protostar-code-gates.yml -e protostar-test-gates.yml -- '*.yml' '*.yaml' ':(exclude).claude' 2>/dev/null)
+  done < <(az_git grep -z -l -F --no-color --no-full-name --no-recurse-submodules -e protostar-gates.yml -e protostar-code-gates.yml -e protostar-test-gates.yml -- '*.yml' '*.yaml' ':(exclude).claude' 2>/dev/null)
   while [ "$ai" -lt "${#az_files[@]}" ]; do
     af=${az_files[$ai]}; ai=$((ai + 1))
     while IFS= read -r av; do
