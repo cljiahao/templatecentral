@@ -3,7 +3,7 @@
 Layout of the Protostar repo. Back to the [README](../README.md).
 
 ```
-templatecentral/
+protostar/
 ├── .claude-plugin/
 │   ├── plugin.json          # Plugin manifest (points to skills/)
 │   └── marketplace.json     # Marketplace manifest (`claude plugin marketplace add`)

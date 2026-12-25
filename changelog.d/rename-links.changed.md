@@ -1,0 +1,1 @@
+- Links and clone paths use the new repository name, `cljiahao/protostar`, and the README upgrade steps add an optional move to the `protostar` marketplace name.

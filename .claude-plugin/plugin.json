@@ -5,8 +5,8 @@
   "version": "8.1.0",
   "description": "Production-ready project scaffolding for Next.js, Vite-React, FastAPI, and NestJS. Install once, scaffold anywhere — no repo cloning required.",
   "author": { "name": "cljiahao" },
-  "homepage": "https://github.com/cljiahao/templatecentral",
-  "repository": "https://github.com/cljiahao/templatecentral",
+  "homepage": "https://github.com/cljiahao/protostar",
+  "repository": "https://github.com/cljiahao/protostar",
   "license": "MIT",
   "keywords": ["scaffold", "nextjs", "fastapi", "nestjs", "vite-react", "templates", "boilerplate", "starter", "shadcn", "tanstack-query", "production-ready", "app-router", "typescript", "python", "docker"],
   "skills": "./skills/"

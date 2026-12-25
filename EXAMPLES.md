@@ -3,7 +3,7 @@
 Practical walkthroughs for each scaffold. All assume Protostar is installed:
 
 ```
-claude plugin marketplace add cljiahao/templatecentral
+claude plugin marketplace add cljiahao/protostar
 claude plugin install protostar
 ```
 

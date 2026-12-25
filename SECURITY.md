@@ -13,7 +13,7 @@ Versions here are **plugin** versions. The `<!-- protostar: <stack>@6.0.0 -->` m
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
-Report privately via [GitHub Security Advisories](https://github.com/cljiahao/templatecentral/security/advisories/new).
+Report privately via [GitHub Security Advisories](https://github.com/cljiahao/protostar/security/advisories/new).
 
 Include:
 - Description of the vulnerability

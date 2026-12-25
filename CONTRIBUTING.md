@@ -4,7 +4,7 @@ Thanks for helping improve Protostar. Contributions of all kinds are welcome —
 
 ## What to Work On
 
-Check [Issues](https://github.com/cljiahao/templatecentral/issues) for open tasks. Good first contributions:
+Check [Issues](https://github.com/cljiahao/protostar/issues) for open tasks. Good first contributions:
 
 - **Skill improvements** — accuracy fixes, version bumps, missing edge cases
 - **New capability reference files** — coverage gaps within an existing stack (added under `protostar:add`, not as standalone skills)
@@ -172,4 +172,4 @@ Two loop workflows exist. `scaffold-verify.yml` runs on the 1st of each month; `
 
 ## Questions
 
-Open a [Discussion](https://github.com/cljiahao/templatecentral/discussions) for anything that doesn't fit an issue.
+Open a [Discussion](https://github.com/cljiahao/protostar/discussions) for anything that doesn't fit an issue.
