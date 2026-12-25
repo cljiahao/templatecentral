@@ -48,22 +48,24 @@ Update later with `claude plugin update protostar`. This updates the plugin only
 <!-- BEGIN:rename-upgrade-steps -->
 **Installed it as `templatecentral`?** The plugin is now `protostar`, and its skills are `protostar:<skill>`. Run these one at a time, not joined with `&&`:
 
+A marketplace added with a tag or branch (for example `cljiahao/templatecentral#<tag>`) stays on it, so step 3 cannot find `protostar` after step 1 removed the plugin. In that case, skip steps 1 to 3, use the full move below, then do step 4.
+
 1. `claude plugin uninstall templatecentral@templatecentral`. If it says "not found in installed plugins", carry on.
 2. `claude plugin marketplace update templatecentral`
 3. `claude plugin install protostar@templatecentral`
 4. Start a new session. In each project it already scaffolded, run `protostar:migrate` to refresh the harness text.
 
-For a project or local install, add `--scope project` or `--scope local` to steps 1 and 3, and repeat them in each project. If the plugin was disabled, it comes back enabled: run `claude plugin disable protostar@templatecentral`.
+For a project or local install, add `--scope project` or `--scope local` to steps 1 and 3, and repeat them in each project. For a project install, commit the changed `.claude/settings.json`. If the plugin was disabled, it comes back enabled: run `claude plugin disable protostar@templatecentral`.
 
 Managed settings are not rewritten, so an admin edits them.
 
-**Optional: move fully to the new marketplace name.** The steps above are enough. Removing the marketplace also uninstalls its plugins, deletes their saved options and data, and removes the entry from the project's committed `.claude/settings.json`. To move anyway, run these one at a time:
+**Optional: move fully to the new marketplace name.** Unless your marketplace is on a tag or branch, the steps above are enough. Removing the marketplace also uninstalls its plugins, deletes their saved options and data, and removes the entry from the project's committed `.claude/settings.json`. To move anyway, run these one at a time:
 
 1. `claude plugin marketplace remove templatecentral`
 2. `claude plugin marketplace add cljiahao/protostar`
 3. `claude plugin install protostar@protostar`
 
-For a project or local install, add `--scope project` or `--scope local` to step 3.
+For a project or local install, add `--scope project` or `--scope local` to step 3. When the project itself declares the marketplace, add `--scope project` to step 2 too, or the marketplace is registered in your user settings only. Step 1 cleans only the current project's settings, so other projects keep their old `protostar@templatecentral` entry.
 <!-- END:rename-upgrade-steps -->
 
 > **Already have a project?** Ask Claude to run `protostar:migrate`. It adopts the harness, reuses pipelines that already run a check, and keeps your own rules in `.claude/hooks/local/`. A human then reviews and re-blesses the harness hashes; agents never regenerate them.
