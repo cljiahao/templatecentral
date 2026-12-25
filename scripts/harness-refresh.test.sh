@@ -1593,6 +1593,7 @@ seed "$T/u-ok" nextjs; unrecord "$T/u-ok" $RL; commit "$T/u-ok" unlisted
 out=$(run "$T/u-ok")
 contains "identical unlisted: dry run names it" "unrecorded $RL" "$out"
 absent "identical unlisted: dry run does not claim all is recorded" "state: current" "$out"
+contains "identical unlisted: dry run prints a state line" "state: behind: " "$out"
 check "identical unlisted: dry run records nothing" "" "$(entry "$T/u-ok" $RL)"
 out=$(run "$T/u-ok" --apply); rc=$?
 check "identical unlisted: apply exits 0" 0 $rc
@@ -1600,6 +1601,7 @@ check "identical unlisted: apply records it" "$(sha "$T/u-ok/$RL")" "$(entry "$T
 check "identical unlisted: listed as shipped" 1 "$(grep -cxF $RL "$T/u-ok/.claude/seeded-paths.txt")"
 check "identical unlisted: base copy written" 0 "$(cmp -s "$T/u-ok/$RL" "$T/u-ok/.claude/.harness-base/$RL"; echo $?)"
 contains "identical unlisted: apply then says current" "state: current" "$out"
+contains "identical unlisted, committed manifest: apply names the base check" "check-harness-base.sh will refuse" "$out"
 commit "$T/u-ok" recorded; h=$(treehash "$T/u-ok"); run "$T/u-ok" --apply >/dev/null
 check "identical unlisted: a second apply changes nothing" "$h" "$(treehash "$T/u-ok")"
 # probes: an edited copy, another file under the same name, an edited copy the owner kept, a path this stack does not ship
@@ -1613,6 +1615,11 @@ check "probe kept edited copy: not recorded" "" "$(entry "$T/u-ed" $RL)"
 seed "$T/u-nm" nextjs; unrecord "$T/u-nm" $RL; printf 'export const mine = 1;\n' >"$T/u-nm/$RL"; commit "$T/u-nm" samename
 run "$T/u-nm" --apply >/dev/null
 check "probe same name, other content: not recorded" "" "$(entry "$T/u-nm" $RL)"
+seed "$T/u-ln" nextjs; unrecord "$T/u-ln" $RL; mv "$T/u-ln/$RL" "$T/u-ln/scripts/real.mjs"; ln -s real.mjs "$T/u-ln/$RL"; commit "$T/u-ln" linked
+out=$(run "$T/u-ln" --apply)
+check "probe identical symlink: not recorded" "" "$(entry "$T/u-ln" $RL)"
+check "probe identical symlink: not listed as shipped" 0 "$(grep -cxF $RL "$T/u-ln/.claude/seeded-paths.txt")"
+absent "probe identical symlink: not named" "unrecorded " "$out"
 seed "$T/u-ns" nestjs; mkdir -p "$T/u-ns/scripts"; cp "$ROOT/skills/scaffold/nextjs/template/$RL" "$T/u-ns/$RL"; cp "$T/u-ns/scripts/test-budget.sh" "$T/u-ns/scripts/mine.sh"; commit "$T/u-ns" notshipped
 out=$(run "$T/u-ns" --apply)
 check "probe another stack's file: not recorded" "" "$(entry "$T/u-ns" $RL)"

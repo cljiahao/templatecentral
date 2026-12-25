@@ -651,6 +651,8 @@ elif [ -f "$HJ" ] && [ "$HJ_PARTIAL" -eq 1 ]; then
   echo "state: every file is at the current templates; .claude/harness.json still records a partial refresh, and --apply clears it."
 elif [ -f "$HJ" ] && [ -n "$PLUGVER" ] && [ "$RECVER" != "$PLUGVER" ]; then
   echo "state: behind: every file is at the current templates, but .claude/harness.json records ${RECVER:-no version} and not $PLUGVER; --apply stamps $PLUGVER."
+elif [ -s "$UNLISTED" ]; then
+  echo "state: behind: every file is at the current templates, but .claude/harness.json does not record $(wc -l <"$UNLISTED" | tr -d ' ') shipped file(s); --apply records them."
 fi
 
 # Plan notes: seeded files that land next to the project's own CI or git-hook manager, for the owner to review.
@@ -1305,6 +1307,10 @@ if [ -f "$HJ" ] && { [ -s "$WROTE" ] || [ "$NEED" -eq 1 ]; }; then
       else rm -f -- "$BLT"; echo "FAILED   .claude/gate-baseline.txt line 1"; FAILED=1; NWLIST="$NWLIST .claude/gate-baseline.txt"; fi
     fi
     if [ "$STATE" = partial ]; then echo "recorded .claude/harness.json as a partial refresh (\"refresh\": \"partial\"); the version stamp stays at ${RECVER:-its old value}"; fi
+  fi
+  # The base check compares a committed manifest with its merge base, and only a newer version grants the change.
+  if [ -s "$UNLISTED" ] && ! version_newer "$PLUGVER" "$RECVER" && git -C "$P" cat-file -e HEAD:./.claude/harness.json 2>/dev/null; then
+    echo "note: check-harness-base.sh will refuse the changed .claude/harness.json (same version): land it by owner review (harness-refresh.md, \"When the base refuses the refresh\")."
   fi
 elif [ -s "$WROTE" ]; then
   echo "no .claude/harness.json: files written, no records updated (kit Step E writes it)."
