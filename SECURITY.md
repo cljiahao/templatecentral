@@ -4,10 +4,10 @@
 
 | Version | Supported |
 |---------|-----------|
-| 8.x     | Yes — fixes ship in the next 8.x release (current: see `.claude-plugin/plugin.json`); there are no backport branches, so upgrade to the latest 8.x |
-| < 8.0   | No        |
+| 9.x     | Yes — fixes ship in the next 9.x release (current: see `.claude-plugin/plugin.json`); there are no backport branches, so upgrade to the latest 9.x |
+| < 9.0   | No        |
 
-Versions here are **plugin** versions. The `<!-- protostar: <stack>@6.0.0 -->` marker in a scaffolded project's `AGENTS.md` is the harness *schema* version, not a plugin release: 7.x and 8.x plugins write schema 6.0.0 under the older `<!-- templateCentral: ... -->` marker, which `protostar:migrate` renames.
+Versions here are **plugin** versions. The `<!-- protostar: <stack>@6.0.0 -->` marker in a scaffolded project's `AGENTS.md` is the harness *schema* version, not a plugin release: 9.x plugins write schema 6.0.0. 7.x and 8.x wrote the same schema under the older `<!-- templateCentral: ... -->` marker, which `protostar:migrate` renames.
 
 ## Reporting a Vulnerability
 
