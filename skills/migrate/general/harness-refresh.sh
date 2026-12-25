@@ -426,6 +426,8 @@ done <<TC_PLAN
 $plan
 TC_PLAN
 
+# Said for a kept pipeline: the gates file alone no longer carries every gate.
+AZ_INCLUDE="include azure-pipelines/protostar-code-gates.yml in the job that installs the dependencies, after the install, and azure-pipelines/protostar-test-gates.yml in the job that writes the coverage report, after that step"
 # pipeline_wired <rel> <plan|disk>: succeeds when a line of a pipeline file still names the Azure steps template <rel>, or a pipeline
 # file cannot be read (fail closed); WIRED_AT then says where. The whole repository is read, because a pipeline above the project folder can include it.
 # "plan" skips an azure-pipelines.yml that this refresh is about to rewrite; "disk" reads every file as it now is. A settled (--keep) pipeline is read in both.
@@ -504,14 +506,14 @@ if [ -s "$SUPERSEDED" ]; then
     origin_ok=0
     if [ "$new" = "-" ] && printf '%s\n' "$records" | grep -qxF -- "$h $old"; then origin_ok=1; fi
     if [ "$origin_ok" -eq 0 ] && ! awk -F "$TAB" -v h="$h" -v p="$old" '$1 == h && $2 == p { f = 1 } END { exit !f }' "$SUPERSEDED"; then
-      case "$old" in azure-pipelines/*) add SHADOW "$old" - - "it holds your own changes, so it is kept; move them into $new, change ${old##*/} to ${new##*/} on every pipeline line that names it, delete $old, then run the refresh again"; continue ;; esac
+      case "$old" in azure-pipelines/*) add SHADOW "$old" - - "it holds your own changes, so it is kept; move them into $new, change ${old##*/} to ${new##*/} on every pipeline line that names it, delete $old, then run the refresh again$([ "${new##*/}" != protostar-gates.yml ] || printf '; also %s' "$AZ_INCLUDE")"; continue ;; esac
       add SHADOW "$old" - - "its content is not any file a release shipped, so it is project content and is kept; if it holds your own checks, move them into a .claude/hooks/local/ script, then delete it and any settings entry that names it, then run the refresh again; if it is a stale copy, delete it yourself"
       continue
     fi
     case "$ncls" in SAME | REPLACE | ADD) ;; *) add SHADOW "$old" - - "a shipped file, but $new is not in place yet; merge $new first, then run the refresh again"; continue ;; esac
     WIRED_AT=
     if { [ "$new" = "-" ] && retired_wired "$old"; } || { [ "$new" != "-" ] && stale_wired "$old" plan; }; then
-      if [ -n "$WIRED_AT" ]; then add SHADOW "$old" - - "a shipped file that a pipeline still names: $WIRED_AT; change the file name on that line to ${new##*/} and keep the rest of the path, then run the refresh again"; continue; fi
+      if [ -n "$WIRED_AT" ]; then add SHADOW "$old" - - "a shipped file that a pipeline still names: $WIRED_AT; change the file name on that line to ${new##*/} and keep the rest of the path, then run the refresh again$([ "${new##*/}" != protostar-gates.yml ] || printf '; also %s' "$AZ_INCLUDE")"; continue; fi
       add SHADOW "$old" - - "a shipped file that a settings file still runs (or could not be read); merge .claude/settings.json with harness-merge.sh, delete the hook entry that names ${old##*/}, then run the refresh again"; continue
     fi
     if [ "$new" = "-" ]; then add STALE "$old" - - "identical to the file released in ${vers:-an older version}; no longer shipped"
@@ -533,6 +535,23 @@ printf '%s\n' "$records" | while IFS= read -r line; do
   if unsafe_path "$p"; then add GONE "$p" - - "record path is outside the project or under a symlink; ignored"; continue; fi
   if [ -e "$P/$p" ]; then add GONE "$p" - - "no longer seeded; still on disk, left alone"; else add GONE "$p" - - "no longer seeded; already absent"; fi
 done
+
+# A shipped gate file that arrived after the manifest was written reads as project code to the gates. Allow-list: executable files under scripts/, .lefthook/ and .claude/ that are byte-identical to this stack's resolved template. Any other class of SAME (placeholders filled, kept by you) stays unrecorded.
+UNLISTED=$RESD/unlisted
+: >"$UNLISTED"
+if [ -f "$HJ" ] && [ ! -L "$HJ" ]; then
+  hj_tight=$(tr -d ' \t\r\n' <"$HJ") || die "cannot read .claude/harness.json"
+  while IFS="$TAB" read -r cls path srcf _; do
+    [ "$cls" = SAME ] || continue
+    case "$path" in
+      scripts/*/*) continue ;;
+      scripts/* | .lefthook/* | .claude/*.sh | .claude/*.cjs | .claude/*.py) ;;
+      *) continue ;;
+    esac
+    case "$hj_tight" in *"\"path\":\"$path\""*) continue ;; esac
+    if cmp -s -- "$srcf" "$P/$path"; then echo "$path" >>"$UNLISTED"; fi
+  done <"$RES"
+fi
 
 count() { awk -F "$TAB" -v c="$1" '$1 == c { n++ } END { print n + 0 }' "$RES"; }
 N_SAME=$(count SAME); N_REP=$(count REPLACE); N_MOD=$(count MODIFIED); N_ADD=$(count ADD); N_GONE=$(count GONE)
@@ -574,6 +593,7 @@ if [ "$APPLY" -eq 1 ]; then MODE_TXT=apply; else MODE_TXT='dry run, nothing is c
 echo "stack $STACK, ci $CI, route ${ROUTE:-unknown}, git tree $TREE, $MODE_TXT"
 awk -F "$TAB" '{ printf "%-9s %s%s\n", $1, $2, ($5 != "" ? "  (" $5 ")" : "") }' "$RES"
 echo "summary: $N_SAME same, $N_REP to replace, $N_ADD to add, $N_MOD modified (need you), $N_GONE no longer seeded (report only)"
+while IFS= read -r p; do echo "unrecorded $p (identical to its template but not in .claude/harness.json; --apply records it)"; done <"$UNLISTED"
 # A file at its template, or about to be, needs no waiting new version: it is named, never deleted.
 while IFS="$TAB" read -r cls path _; do
   case "$cls" in SAME | REPLACE) ;; *) continue ;; esac
@@ -631,6 +651,8 @@ elif [ -f "$HJ" ] && [ "$HJ_PARTIAL" -eq 1 ]; then
   echo "state: every file is at the current templates; .claude/harness.json still records a partial refresh, and --apply clears it."
 elif [ -f "$HJ" ] && [ -n "$PLUGVER" ] && [ "$RECVER" != "$PLUGVER" ]; then
   echo "state: behind: every file is at the current templates, but .claude/harness.json records ${RECVER:-no version} and not $PLUGVER; --apply stamps $PLUGVER."
+elif [ -s "$UNLISTED" ]; then
+  echo "state: behind: every file is at the current templates, but .claude/harness.json does not record $(wc -l <"$UNLISTED" | tr -d ' ') shipped file(s); --apply records them."
 fi
 
 # Plan notes: seeded files that land next to the project's own CI or git-hook manager, for the owner to review.
@@ -653,6 +675,10 @@ while IFS="$TAB" read -r cls path _; do
       [ -z "$OTHERHK" ] || echo "note: lefthook.yml will be added but the project already uses another git-hook manager (${OTHERHK# }); two managers can fight over .git/hooks, so choose one." ;;
   esac
 done <"$RES"
+# A pipeline file this run does not write stays without the includes of a new gate file.
+if awk -F "$TAB" '$1 == "ADD" && $2 ~ /^azure-pipelines\/protostar-(code|test)-gates\.yml$/ { a = 1 } $2 == "azure-pipelines.yml" && $1 ~ /^(SAME|REPLACE|ADD)$/ { w = 1 } END { exit !(a && !w) }' "$RES"; then
+  echo "note: your pipeline is kept: $AZ_INCLUDE."
+fi
 
 [ -z "$ROUTE_NOTE" ] || echo "note: $ROUTE_NOTE"
 [ -z "$ROUTE_NOTE_INFO" ] || echo "note: $ROUTE_NOTE_INFO"
@@ -826,6 +852,7 @@ if [ -f "$HJ" ]; then
   if [ ! -e "$P/$SPF" ] && [ ! -L "$P/$SPF" ]; then NEED=1; fi
   if ! hj_oneline; then NEED=1; fi
   if [ "$KEYS" = add ]; then NEED=1; fi
+  if [ -s "$UNLISTED" ]; then NEED=1; fi
   if [ "$N_MOD" -gt 0 ] && [ "$HJ_PARTIAL" -eq 0 ]; then NEED=1; fi
   if [ "$N_MOD" -eq 0 ] && [ "$HJ_PARTIAL" -eq 1 ]; then NEED=1; fi
   # Nothing is open but the record names another version: the stamp is brought to the current one, because every file is proven at its templates.
@@ -1164,7 +1191,7 @@ refresh_records() {
   fi
   mapf=$(mktemp "$hj.map.XXXXXX") || return 1
   tmp=$(mktemp "$hj.tmp.XXXXXX") || { rm -f -- "$mapf"; return 1; }
-  srcmap=$(awk -F "$TAB" '$1 == "REPLACE" || $1 == "ADD" { print $2 "\t" $3 }' "$RES")
+  srcmap=$(awk -F "$TAB" 'FILENAME == ARGV[1] { u[$0] = 1; next } $1 == "REPLACE" || $1 == "ADD" || ($1 == "SAME" && $2 in u) { print $2 "\t" $3 }' "$UNLISTED" "$RES")
   { cat "$wrote"; [ -f "$sp" ] && [ ! -L "$sp" ] && printf '%s\n' "$sp"; true; } | LC_ALL=C sort -u | while IFS= read -r p; do
     [ -n "$p" ] || continue
     case "$p" in *[\"\\]* | *"$TAB"* | /* | *..*) exit 1 ;; esac
@@ -1260,6 +1287,8 @@ if [ ! -e "$P/$SPF" ] && [ ! -L "$P/$SPF" ]; then SP_NEW=1; fi
 if [ -f "$HJ" ] && { [ -s "$WROTE" ] || [ "$NEED" -eq 1 ]; }; then
   VER=
   if [ "$STATE" = complete ]; then VER=$PLUGVER; fi
+  # Recorded like a file this run wrote: base copy, manifest entry and shipped path. refresh_records compares each with its template again.
+  cat "$UNLISTED" >>"$WROTE"
   while IFS= read -r p; do
     if ! write_file "$P/$p" "$P/$BASE/$p" "$(mode_of "$P/$p")"; then echo "FAILED   $BASE/$p"; FAILED=1; NWLIST="$NWLIST $BASE/$p"; STATE=partial; VER=; fi
   done <"$WROTE"
@@ -1278,6 +1307,10 @@ if [ -f "$HJ" ] && { [ -s "$WROTE" ] || [ "$NEED" -eq 1 ]; }; then
       else rm -f -- "$BLT"; echo "FAILED   .claude/gate-baseline.txt line 1"; FAILED=1; NWLIST="$NWLIST .claude/gate-baseline.txt"; fi
     fi
     if [ "$STATE" = partial ]; then echo "recorded .claude/harness.json as a partial refresh (\"refresh\": \"partial\"); the version stamp stays at ${RECVER:-its old value}"; fi
+  fi
+  # The base check compares a committed manifest with its merge base, and only a newer version grants the change.
+  if [ -s "$UNLISTED" ] && ! version_newer "$PLUGVER" "$RECVER" && git -C "$P" cat-file -e HEAD:./.claude/harness.json 2>/dev/null; then
+    echo "note: check-harness-base.sh will refuse the changed .claude/harness.json (same version): land it by owner review (harness-refresh.md, \"When the base refuses the refresh\")."
   fi
 elif [ -s "$WROTE" ]; then
   echo "no .claude/harness.json: files written, no records updated (kit Step E writes it)."
@@ -1582,7 +1615,7 @@ EOF2
   fi
   if [ "$NEXT_BASE" -eq 1 ]; then
     nstep=$((nstep + 1))
-    echo "  $nstep. Install the dependencies and build the app first ($([ "$V" = ts ] && echo 'pnpm install, then pnpm build for nextjs and vite-react: the bundle-size entry is recorded from the build, and a later recording is refused as growth' || echo 'the project virtual environment, and once: npx jscpd@<JSCPD_VERSION in .claude/ci-gates.sh> --version to prime the cache')); the next command refuses to run on a project that is not installed and built."
+    echo "  $nstep. Install the dependencies and build the app first ($([ "$V" = ts ] && echo 'pnpm install, then pnpm build for nextjs and vite-react: the bundle-size entry is recorded from the build, and a later recording is refused as growth; first check that the eslint global ignores name the build output (dist/**; nextjs .next/**), or it is recorded as lint debt' || echo 'the project virtual environment, and once: npx jscpd@<JSCPD_VERSION in .claude/ci-gates.sh> --version to prime the cache')); the next command refuses to run on a project that is not installed and built."
     nstep=$((nstep + 1))
     echo "  $nstep. Run \`bash \"$GEN/harness-refresh.sh\" \"$P\" --apply${ROUTE:+ --route $ROUTE} --allow-dirty --gate-baseline\` once, before the commit. It records what the docs-check, dead-code, deps and comments gates already find; until then the pre-commit docs-check refuses the commit and each of the others refuses the push."
   fi

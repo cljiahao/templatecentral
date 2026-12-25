@@ -392,6 +392,17 @@ refresh "$T/new" "$d"; check 1 "$EC" "pipes 3: the run after --keep still needs 
 check "templatecentral-gates.yml " "$(old_files "$d")" "pipes 3: the file the kept pipeline names stays"
 check 8.1.0 "$(stamp "$d")" "pipes 3: the new version is not stamped"
 
+# pipes 10: a 7.2.2 project has the gates file only; its kept pipeline must be told to include the two gate files that are new to it.
+d="$T/az-722"; az_scaffold "$d" nestjs
+git -C "$d" rm -q azure-pipelines/templatecentral-code-gates.yml azure-pipelines/templatecentral-test-gates.yml
+printf '# our own note\n' >> "$d/azure-pipelines.yml"; git -C "$d" commit -qam kept
+refresh "$T/new" "$d"
+has "include azure-pipelines/protostar-code-gates.yml in the job that installs the dependencies" "$OUT" "pipes 10: the code gates include is named with its job"
+has "azure-pipelines/protostar-test-gates.yml in the job that writes the coverage report" "$OUT" "pipes 10: the test gates include is named with its job"
+rm "$d"/azure-pipelines.yml.*-new; commit_all_in "$d" first
+OUT=$(PATH=$RP bash "$T/new/skills/migrate/general/harness-refresh.sh" "$d" 2>&1)
+has "include azure-pipelines/protostar-code-gates.yml" "$OUT" "pipes 10: a later run still says it while the old name is wired"
+
 # pipes 4 and 5: another pipeline file that includes an old file holds it back, also above the project folder; a comment does not.
 d="$T/az-other"; az_scaffold "$d" nestjs
 printf 'steps:\n  - template: %s\n' "$GATES_OLD" > "$d/nightly.yaml"; commit_all_in "$d" nightly
