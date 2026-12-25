@@ -1,0 +1,2 @@
+- The migrate guide and the harness doc state that the harness base check does not cover a project in a subfolder of a repository.
+- The README upgrade steps cover a marketplace added with a tag or branch, committing the project settings, and the project scope in the full move.
