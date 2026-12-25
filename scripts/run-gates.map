@@ -192,8 +192,10 @@ scripts/practices-map.test.sh	bash scripts/ci-docs-only.test.sh
 scripts/validate-manifest.sh	STRICT_DOC_SYNC=1 bash scripts/validate-manifest.sh .claude-plugin
 scripts/validate-manifest.sh	bash scripts/check-doc-sync.sh
 scripts/validate-manifest.sh	bash scripts/check-doc-sync.test.sh
+scripts/validate-manifest.sh	bash scripts/preflight.test.sh
 scripts/check-versions.py	bash scripts/check-versions.sh
 scripts/check-versions.py	bash scripts/check-versions.test.sh
+scripts/check-versions.py	bash scripts/preflight.test.sh
 scripts/check-versions.py	bash scripts/lint-skills.sh skills/
 scripts/check-versions.py	bash scripts/lint-skills.test.sh --shard 1/3
 scripts/check-versions.py	bash scripts/lint-skills.test.sh --shard 2/3
@@ -201,6 +203,7 @@ scripts/check-versions.py	bash scripts/lint-skills.test.sh --shard 3/3
 scripts/check-versions.sh	bash scripts/check-versions.sh
 scripts/check-versions.sh	bash scripts/ci-docs-only.test.sh
 scripts/check-versions.sh	bash scripts/check-versions.test.sh
+scripts/check-versions.sh	bash scripts/preflight.test.sh
 scripts/check-versions.sh	bash scripts/lint-skills.sh skills/
 scripts/check-versions.sh	bash scripts/lint-skills.test.sh --shard 1/3
 scripts/check-versions.sh	bash scripts/lint-skills.test.sh --shard 2/3
@@ -489,7 +492,7 @@ scripts/changelog-assemble.test.sh	bash scripts/changelog-check.sh {BASE}
 @noread	bash scripts/check-golden.sh --from-templates	scripts/test-template-copy.sh
 # The test of this script names the gates and paths it maps, by design, in fixtures and in the real-map checks:
 @noread	bash scripts/run-gates.test.sh	*
-# The test of the preflight script lists the ten checks it runs and builds stubs for them in a scratch repo:
+# The test of the preflight script lists the checks it runs, and builds stubs (or copies the real version and manifest checks) in a scratch repo:
 @noread	bash scripts/preflight.test.sh	*
 # The changelog tools: fixture READMEs in scratch repos, the fragment dir's own README, and a comment that
 # lists the version gates a release replays:

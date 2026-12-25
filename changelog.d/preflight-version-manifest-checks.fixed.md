@@ -1,0 +1,1 @@
+- `scripts/preflight.sh` now runs the version check (`scripts/check-versions.sh`) and the strict manifest check (`STRICT_DOC_SYNC=1`), so a push CI would refuse for either fails locally first.
