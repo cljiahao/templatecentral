@@ -76,6 +76,21 @@ check "settings control: naive mv drops the project hook" False "$(jq_py "$dn/.c
 # merging twice from the merged file is stable
 cp "$TPL_TS" "$f.templatecentral-new"; cp "$f" "$T/once.json"
 run "$d" .claude/settings.json >/dev/null; check "settings: idempotent" "$(sha "$T/once.json")" "$(sha "$f")"
+# a merge that changes no byte reviews nothing for the next refresh: it prints the --keep command
+keepcmd="--keep .claude/settings.json (then run --apply again)"
+absent "settings: a merge that changes the file prints no --keep command" "--keep" "$out"
+cp "$TPL_TS" "$f.templatecentral-new"
+out2=$(run "$d" .claude/settings.json); check "settings: unchanged merge exits 0" 0 $?
+check "settings: unchanged merge leaves the file" "$(sha "$T/once.json")" "$(sha "$f")"
+contains "settings: unchanged merge prints the --keep command" "$keepcmd" "$out2"
+# the printed command pastes back as written: a path with a space, a $, a backtick and a quote stays one argument
+# shellcheck disable=SC2016  # the literal $x and `y` are the point of this path
+dq=$(fixture 'q $x `y` "z' .claude/settings.json "$T/once.json" "$TPL_TS")
+line=$(run "$dq" .claude/settings.json | grep 'To settle it, run: ')
+line=${line#*To settle it, run: }; line=${line%" (then run --apply again)"}
+eval "set -- $line"
+check "settings: printed command names the refresh script" "$ROOT/skills/migrate/general/harness-refresh.sh" "${2-}"
+check "settings: printed command keeps the project path whole" "$dq" "${3-}"
 
 # a project variant of a seeded hook is replaced by the template's and named
 python3 - "$T/proj-settings.json" "$T/variant.json" <<'PY'
@@ -88,6 +103,32 @@ d=$(fixture s2 .claude/settings.json "$T/variant.json" "$TPL_TS")
 out=$(run "$d" .claude/settings.json); check "settings variant: exits 0" 0 $?
 contains "settings variant: named" "your variant of the seeded hook protect-files.sh" "$out"
 check "settings variant: weak copy gone" 0 "$(grep -c '"timeout": 1\b' "$d/.claude/settings.json")"
+
+# an entry an older release seeded, never edited, is not called the owner's variant; only a released body proves that form
+mkdir -p "$T/old-gen"; cp "$SCRIPT" "$ROOT/skills/migrate/general/superseded-seeded.txt" "$T/old-gen/"
+python3 - "$TPL_TS" "$T/old-release.json" "$T/old-owner.json" "$T/old-edited.json" <<'PY'
+import json, sys
+def old(timeout):
+    d = json.load(open(sys.argv[1]))
+    for g in d["hooks"]["PreToolUse"]:
+        for h in g["hooks"]:
+            if "protect-files" in json.dumps(h):
+                h["timeout"] = timeout
+    return d
+json.dump(old(2), open(sys.argv[2], "w"), indent=2)
+d = old(2); d["permissions"]["deny"].append("Read(./private/**)"); json.dump(d, open(sys.argv[3], "w"), indent=2)
+json.dump(old(3), open(sys.argv[4], "w"), indent=2)
+PY
+printf '%s\t0.0.9\t.claude/settings.json\n' "$(sha "$T/old-release.json")" >"$T/old-gen/pristine-hashes.txt"
+oldcase() { # <name> <project settings> <base copy>
+  local d; d=$(fixture "$1" .claude/settings.json "$2" "$TPL_TS"); mkdir -p "$d/.claude/.harness-base/.claude"; cp "$3" "$d/.claude/.harness-base/.claude/settings.json"
+  bash "$T/old-gen/harness-merge.sh" "$d" .claude/settings.json 2>&1
+}
+out=$(oldcase old1 "$T/old-owner.json" "$T/old-release.json"); check "older seeded entry: exits 0" 0 $?
+contains "older seeded entry: named as older" "the older seeded entry of the hook protect-files.sh" "$out"
+absent "older seeded entry: not called the owner's" "your variant" "$out"
+out=$(oldcase old2 "$T/old-edited.json" "$T/old-release.json"); contains "edited older entry: the owner's variant" "your variant of the seeded hook protect-files.sh" "$out"
+out=$(oldcase old3 "$T/old-edited.json" "$T/old-edited.json"); contains "a base copy that is no released body proves nothing" "your variant of the seeded hook protect-files.sh" "$out"
 
 # refusals: nothing written, sidecar stays
 refuses() { # name, mutation python expression on d, expected text

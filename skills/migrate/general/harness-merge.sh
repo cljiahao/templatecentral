@@ -2,7 +2,7 @@
 # Harness merge: the safe "take the template" for one <path>.protostar-new (or older <path>.templatecentral-new) file that harness-refresh.sh --apply wrote beside an edited file.
 # Usage: harness-merge.sh <project-dir> <path>      (<path> is one of the three below, relative to the project)
 # Copying the new version over the project's file (mv, cp) loses the project's own content. This script is the only supported way to take it, and it handles three files:
-#   .claude/settings.json    merged: every seeded deny rule, ask rule and hook is always present (a project variant of a seeded hook is replaced by the template's and named);
+#   .claude/settings.json    merged: every seeded deny rule, ask rule and hook is always present (a project variant of a seeded hook, or an older seeded entry, is replaced by the template's and named);
 #                            the project's own deny, ask, allow rules, hooks and the closed list of top-level keys below are kept;
 #                            refused when a project allow rule covers a seeded deny rule, when defaultMode is not default, plan or acceptEdits, or when a key is off the list
 #                            a project hook entry whose executed script (the command, or the script right after an interpreter) is a file retired in superseded-seeded.txt is dropped when the file is gone, byte-identical to a shipped body, or equal to the origin_hash .claude/harness.json records for it (a file with other content stays wired, with a note)
@@ -138,7 +138,8 @@ dropped_refs() {
 
 finish() {
   # <msg>: the temp file holds the merged content; give it the target's mode, rename it into place, remove the sidecar.
-  local m
+  local m same=0
+  if [ "$REL" = .claude/settings.json ] && cmp -s -- "$TMPF" "$P/$REL"; then same=1; fi
   m=$(mode_of "$P/$REL") || m=644
   chmod -- "$m" "$TMPF" || refuse "cannot set the mode of the merged file"
   mv -f -- "$TMPF" "$P/$REL" || refuse "cannot write $REL"
@@ -151,6 +152,10 @@ finish() {
   else
     echo "$1 Replaced $REL."
     echo "harness-merge: WARNING: could not remove $SC; delete it yourself." >&2
+  fi
+  # No byte changed, so the next refresh sees no review and reports MODIFIED again; --keep records the decision.
+  if [ "$same" -eq 1 ]; then
+    printf 'No byte of %s changed, so the next refresh would report it MODIFIED again. To settle it, run: bash %q %q --keep %s (then run --apply again)\n' "$REL" "$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/harness-refresh.sh" "$PROJ" "$REL"
   fi
 }
 
@@ -427,6 +432,39 @@ def retired_hit(h, rows, seeded):
     return None
 
 
+def entry_keys(data):
+    """Each hook entry of a settings object with its event and matcher."""
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    out = []
+    for ev, groups in (hooks.items() if isinstance(hooks, dict) else []):
+        for g in groups if isinstance(groups, list) else []:
+            out += [(ev, g.get("matcher"), h) for h in hook_entries(g)]
+    return out
+
+
+def released_entries():
+    """Hook entries an older release seeded here: those of the project's settings.json or its .claude/.harness-base copy, each read only when its sha256 is a released one on pristine-hashes.txt. Anything unproven gives no entry, so the note keeps calling it the project's variant."""
+    released = set()
+    try:
+        with open(os.path.join(os.path.dirname(superseded_path), "pristine-hashes.txt"), encoding="utf-8") as f:
+            for line in f:
+                c = line.rstrip("\n").split("\t")
+                if len(c) == 3 and c[2] == ".claude/settings.json":
+                    released.add(c[0])
+    except OSError:
+        return []
+    out = []
+    for fp in (proj_path, os.path.join(proj_dir, ".claude", ".harness-base", ".claude", "settings.json")):
+        try:
+            with open(fp, "rb") as f:
+                raw = f.read()
+            if hashlib.sha256(raw).hexdigest() in released:
+                out += entry_keys(json.loads(raw.decode("utf-8")))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
 def merge(tpl, proj):
     res = {}
     # permissions
@@ -475,6 +513,8 @@ def merge(tpl, proj):
         raise Refuse("hooks is not an object in the template or in your settings.json")
     names = seeded_script_names(thooks)
     retired = retired_rows()
+    current = entry_keys(tpl)
+    older = released_entries()
     hooks = {ev: list(groups) for ev, groups in thooks.items()}
     for ev, groups in phooks.items():
         if not isinstance(groups, list):
@@ -494,7 +534,11 @@ def merge(tpl, proj):
                     continue
                 hit = refs_seeded(h, names)
                 if hit:
-                    notes.append("your variant of the seeded hook %s (%s) was replaced by the template's" % (hit, ev))
+                    key = (ev, g.get("matcher"), h)
+                    if key in older and key not in current:
+                        notes.append("the older seeded entry of the hook %s (%s) was replaced by the template's" % (hit, ev))
+                    elif key not in current:
+                        notes.append("your variant of the seeded hook %s (%s) was replaced by the template's" % (hit, ev))
                 else:
                     kept.append(h)
             if kept:
