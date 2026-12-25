@@ -7,11 +7,11 @@
 
 **One prompt. Four stacks. Production-ready every time.**
 
-[![Release](https://img.shields.io/github/v/release/cljiahao/templatecentral?style=flat-square&sort=semver)](https://github.com/cljiahao/templatecentral/releases)
-[![Validate skills](https://img.shields.io/github/actions/workflow/status/cljiahao/templatecentral/validate-skills.yml?style=flat-square&label=lint)](https://github.com/cljiahao/templatecentral/actions/workflows/validate-skills.yml)
-[![License](https://img.shields.io/github/license/cljiahao/templatecentral?style=flat-square)](LICENSE)
-[![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-blueviolet?style=flat-square)](https://github.com/cljiahao/templatecentral)
-[![Stars](https://img.shields.io/github/stars/cljiahao/templatecentral?style=flat-square&logo=github)](https://github.com/cljiahao/templatecentral/stargazers)
+[![Release](https://img.shields.io/github/v/release/cljiahao/protostar?style=flat-square&sort=semver)](https://github.com/cljiahao/protostar/releases)
+[![Validate skills](https://img.shields.io/github/actions/workflow/status/cljiahao/protostar/validate-skills.yml?style=flat-square&label=lint)](https://github.com/cljiahao/protostar/actions/workflows/validate-skills.yml)
+[![License](https://img.shields.io/github/license/cljiahao/protostar?style=flat-square)](LICENSE)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-blueviolet?style=flat-square)](https://github.com/cljiahao/protostar)
+[![Stars](https://img.shields.io/github/stars/cljiahao/protostar?style=flat-square&logo=github)](https://github.com/cljiahao/protostar/stargazers)
 
 [Quickstart](#quickstart) · [Stacks](#four-stacks) · [Harness](#every-change-clears-six-checkpoints) · [Skills](#skills) · [Other tools](docs/CROSS-TOOL.md) · [Changelog](CHANGELOG.md)
 
@@ -31,7 +31,7 @@ It also seeds a **guard harness** into the project: hooks, git hooks and CI gate
 ## Quickstart
 
 ```bash
-claude plugin marketplace add cljiahao/templatecentral
+claude plugin marketplace add cljiahao/protostar
 claude plugin install protostar
 ```
 
@@ -56,6 +56,14 @@ Update later with `claude plugin update protostar`. This updates the plugin only
 For a project or local install, add `--scope project` or `--scope local` to steps 1 and 3, and repeat them in each project. If the plugin was disabled, it comes back enabled: run `claude plugin disable protostar@templatecentral`.
 
 Managed settings are not rewritten, so an admin edits them.
+
+**Optional: move fully to the new marketplace name.** The steps above are enough. Removing the marketplace also uninstalls its plugins, deletes their saved options and data, and removes the entry from the project's committed `.claude/settings.json`. To move anyway, run these one at a time:
+
+1. `claude plugin marketplace remove templatecentral`
+2. `claude plugin marketplace add cljiahao/protostar`
+3. `claude plugin install protostar@protostar`
+
+For a project or local install, add `--scope project` or `--scope local` to step 3.
 <!-- END:rename-upgrade-steps -->
 
 > **Already have a project?** Ask Claude to run `protostar:migrate`. It adopts the harness, reuses pipelines that already run a check, and keeps your own rules in `.claude/hooks/local/`. A human then reviews and re-blesses the harness hashes; agents never regenerate them.
@@ -165,8 +173,8 @@ Claude Code is the primary target. The skills follow the open [Agent Skills](htt
 Other tools need each skill's `name` to match its folder, so generate a copy without the `protostar:` namespace:
 
 ```bash
-git clone https://github.com/cljiahao/templatecentral.git
-cd templatecentral
+git clone https://github.com/cljiahao/protostar.git
+cd protostar
 bash scripts/build-agents-dist.sh        # → dist/agents-skills/
 ```
 
@@ -175,7 +183,7 @@ Then point the tool at `dist/agents-skills`. For OpenCode, add to `opencode.json
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "skills": { "paths": ["/abs/path/to/templatecentral/dist/agents-skills"] }
+  "skills": { "paths": ["/abs/path/to/protostar/dist/agents-skills"] }
 }
 ```
 
@@ -203,4 +211,4 @@ The annotated tree, the two scheduled workflows (`scaffold-verify`, `ecosystem-r
 
 Contributions are welcome, especially new stacks and coverage gaps. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Released under the [MIT License](LICENSE). If Protostar saves you setup time, a star helps others find it.
 
-[![Star History Chart](https://api.star-history.com/svg?repos=cljiahao/templatecentral&type=Date)](https://star-history.com/#cljiahao/templatecentral&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=cljiahao/protostar&type=Date)](https://star-history.com/#cljiahao/protostar&Date)

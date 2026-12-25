@@ -22,4 +22,4 @@ A fully specified, reproducible environment ensuring every agent session starts 
 
 ---
 
-_Seams from [Protostar](https://github.com/cljiahao/templatecentral). None activated._
+_Seams from [Protostar](https://github.com/cljiahao/protostar). None activated._
